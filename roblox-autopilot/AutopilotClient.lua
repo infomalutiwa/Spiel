@@ -101,6 +101,7 @@ local route, segIdx = nil, 1          -- route = { punkte = {Vector3}, limits = 
 local aktiv, karteOffen, mehrfach = false, false, false
 local profil = nil
 local routenVersion, letzteBerechnung = 0, -math.huge
+local fertigVersion = 0 -- letzte Berechnung, die bis zur Ideallinie durchlief
 local lenkenAlt, integral, tempoGlatt = 0, 0, 0
 local stehtSeit, umgekipptSeit = 0, 0
 local befreien = { bis = 0, gas = 0, lenken = 0, anzahl = 0, letzte = 0, danachNeu = false }
@@ -931,6 +932,7 @@ local function berechneRoute()
 		if not o or version ~= routenVersion or not aktiv then return end
 		route = machRoute(Q, NQ, LQ, links, rechts, o, artText .. (m.rennlinie and " · Ideallinie" or ""))
 		route.offen = offen
+		fertigVersion = version
 		zeichneRoute()
 	end)
 end
@@ -1458,7 +1460,8 @@ local function fahre(dt)
 	end
 	if route.limits[segIdx] then begrenze(route.limits[segIdx], "Tempolimit") end
 	local restStrecke = S[#punkte] - sAuto
-	if endlos and restStrecke < CONFIG.HIGHWAY_LAENGE * 0.5 and jetzt - letzteBerechnung > 1 then berechneRoute() end -- Straße weiter voraus
+	-- Straße weiter voraus. Erst wenn die letzte Berechnung fertig ist: sie braucht über 1 s, ein Neustart würde sie jedes Mal abbrechen
+	if endlos and restStrecke < CONFIG.HIGHWAY_LAENGE * 0.5 and fertigVersion == routenVersion then berechneRoute() end
 	local i0 = math.min(segIdx + 1, #punkte)
 	if d0 < route.minOff[i0] - 3 or d0 > route.maxOff[i0] + 3 then begrenze(vMax * 0.5, "Zurück zur Route") end
 
