@@ -1,0 +1,1704 @@
+--[[ AUTOPILOT – Client
+  Ort: StarterPlayer > StarterPlayerScripts > LocalScript "AutopilotClient"
+  Braucht: Script "AutopilotServer" in ServerScriptService.
+
+  BEDIENUNG (im Auto)
+    M / Knopf "Karte" / Gamepad Y   Karte öffnen/schließen
+    Klicken/Tippen                  Ziel setzen (Shift oder "Mehrere: An" = Zwischenstopps)
+    Ziehen, Mausrad, zwei Finger    Karte verschieben / zoomen
+    Gamepad auf der Karte           Stick = verschieben, L1/R1 = Zoom, X = Ziel,
+                                    Steuerkreuz hoch = Losfahren, links/rechts = Modus, B = zu
+    1 / 2 / 3                       Chill / Normal / Rennen (auch während der Fahrt)
+    Selbst lenken oder Gas geben    Autopilot aus (Tastatur, Gamepad, Handy)
+
+  OPTIONAL IM SPIEL (ohne läuft er auch, mit fährt er besser)
+    workspace.AutopilotStrassen     Ordner mit Parts = Straßenknoten.
+      Verbindung: ObjectValue im Knoten, Value = Nachbarknoten (Attribut Einbahn = true für Einbahn)
+      oder Ordner-Attribut AutoVerbinden = Abstand in Studs (verbindet alle Knoten, die so nah sind).
+      Ordner-Attribut SpurVersatz = Studs nach rechts (Rechtsverkehr, z. B. 5).
+      Knoten-Attribut Tempo = Tempolimit (Studs/s) an diesem Knoten.
+    Tag "AutopilotAmpel"            Part an der Haltelinie, Vorderseite zum Verkehr, Attribut Rot.
+    Tag "AutopilotTempo"            Part als Zone, Attribut Tempo = Limit in Studs/s.
+    Attribute am Auto oder Sitz     AutopilotMaxTempo, AutopilotRadstand, AutopilotLenkwinkel (Grad).
+    Eigenes Fahrskript              liest VehicleSeat.ThrottleFloat/SteerFloat
+                                    oder die Sitz-Attribute AutopilotGas/AutopilotLenkung/AutopilotAktiv.
+]]
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CollectionService = game:GetService("CollectionService")
+
+local player = Players.LocalPlayer
+local pfadRemote = ReplicatedStorage:WaitForChild("AutopilotPfad")
+
+-- ============================== EINSTELLUNGEN ==============================
+local CONFIG = {
+	KARTEN_TASTE = Enum.KeyCode.M,
+	MODI = {
+		-- tempo: Anteil vom Höchsttempo | querBeschl/bremsBeschl: Obergrenzen (Studs/s²), sonst gelernte Werte
+		-- zeitLuecke/minLuecke: Abstand | rennlinie: Kurven schneiden auf Ideallinie | spurToleranz: sonst so viel Spielraum
+		-- zeitGewicht/abweichGewicht: Planer – wie teuer Tempoverlust bzw. Abweichen von der Linie ist
+		-- sicherheit: Extra-Abstand beim Vorbeifahren | ampeln: rote Ampeln beachten
+		-- reserve: Anteil der gemessenen Haftung/Bremskraft (>1 = tastet sich an die Grenze ran und lernt sie)
+		-- personen = false: Fußgänger ignorieren (Rennen: nur andere Autos zählen)
+		-- kuppenLast: so viel Bodendruck muss auf Kuppen bleiben (0.2 = fast abheben, 1 = kein Abheben-Risiko)
+		{ name = "Chill",  tempo = 0.55, querBeschl = 30,  bremsBeschl = 22,  zeitLuecke = 1.8, minLuecke = 10,
+			rennlinie = false, spurToleranz = 1.5, zeitGewicht = 1, abweichGewicht = 4,   sicherheit = 1.5, ampeln = true, reserve = 0.85, kuppenLast = 0.6,
+			farbe = Color3.fromRGB(60, 170, 110) },
+		{ name = "Normal", tempo = 0.8,  querBeschl = 50,  bremsBeschl = 38,  zeitLuecke = 1.2, minLuecke = 7,
+			rennlinie = false, spurToleranz = 1.5, zeitGewicht = 1, abweichGewicht = 2.5, sicherheit = 1,   ampeln = true, reserve = 0.9, kuppenLast = 0.45,
+			farbe = Color3.fromRGB(70, 130, 220) },
+		{ name = "Rennen", tempo = 1.0,  querBeschl = 999, bremsBeschl = 999, zeitLuecke = 0.4, minLuecke = 4,
+			rennlinie = true,  spurToleranz = 0,   zeitGewicht = 4, abweichGewicht = 0.5, sicherheit = 0.2, ampeln = true, reserve = 1.04, kuppenLast = 0.2, personen = false,
+			farbe = Color3.fromRGB(210, 60, 60) },
+	},
+	ZIEL_RADIUS = 12,             -- Studs: Ziel erreicht
+	ZWISCHENSTOPP_RADIUS = 18,    -- Studs: Zwischenstopp abgehakt
+	VORAUSSCHAU_MIN = 10,         -- Lenk-Vorausschau (Studs), wächst mit dem Tempo
+	VORAUSSCHAU_FAKTOR = 0.35,
+	VORAUSSCHAU_MAX = 45,
+	PLANUNG_DISTANZ = 300,        -- so weit voraus plant er Kurven und Bremsungen
+	NEUBERECHNEN_ABWEICHUNG = 35, -- so weit neben der Route -> neue Route
+	KNOTEN_SUCHRADIUS = 150,      -- max. Abstand zum nächsten Straßenknoten
+	FAECHER_STRAHLEN = 11,        -- Strahlen beim Suchen einer Ausweichlücke
+	FAECHER_WINKEL = 70,
+	MAX_STOPPS = 8,
+	-- Regelung (nur ändern, wenn du weißt, was du tust)
+	LATENZ = 0.06,                -- s: Reaktionsweg des Autos, wird vorausberechnet
+	LENK_KP = 0.4,                -- Rückführung gemessene Krümmung
+	LENK_KI = 1.5,
+	LENK_GLAETTUNG = 0.04,        -- s: filtert nur Messrauschen
+	GAS_KP = 0.04,
+	GAS_KI = 0.05,
+	TEMPO_ZEITKONSTANTE = 0.4,    -- s: wie direkt das Tempo nachgeregelt wird
+	VORHERSAGE_SEKUNDEN = 3,      -- so weit sagt er Personen/Autos voraus
+	DEBUG_TASTE = Enum.KeyCode.K, -- Messwerte anzeigen
+	LINIEN_ABSTAND = 4,           -- Studs zwischen Linienpunkten
+	KORRIDOR_MAX = 24,            -- so weit (Studs) darf die Linie seitlich von der Route weg
+	AUSWEICH_MAX = 10,            -- Planer: seitliche Versätze von -10 bis +10 Studs
+	AUSWEICH_SCHRITT = 2,
+	SPERR_ZEIT = 30,              -- s: Straße mit festem Hindernis wird so lange umfahren
+	SPERR_RADIUS = 25,
+	PLAN_TAKT = 0,                -- s zwischen Planungen (0 = jeden Physikschritt; bei Ruckeln 0.05)
+	STRASSEN_ORDNER = "AutopilotStrassen",
+	AMPEL_TAG = "AutopilotAmpel",
+	TEMPOZONE_TAG = "AutopilotTempo",
+}
+local BLAU = Color3.fromRGB(80, 160, 255)
+local GRAU = Color3.fromRGB(30, 30, 36)
+local OBEN = Vector3.new(0, 1, 0)
+local KARTE_RECHTS, KARTE_HOCH = Vector3.new(1, 0, 0), Vector3.new(0, 0, -1) -- Karte: Norden = oben
+
+-- ============================== ZUSTAND ==============================
+local modusNr = 1
+local stopps, naechsterStopp = {}, 1
+local route, segIdx = nil, 1          -- route = { punkte = {Vector3}, limits = {number|false}, art = string }
+local aktiv, karteOffen, mehrfach = false, false, false
+local profil = nil
+local routenVersion, letzteBerechnung = 0, -math.huge
+local lenkenAlt, integral, tempoGlatt = 0, 0, 0
+local stehtSeit, umgekipptSeit = 0, 0
+local befreien = { bis = 0, gas = 0, lenken = 0, anzahl = 0, letzte = 0, danachNeu = false }
+local karte = { mitte = Vector3.zero, zoom = 400, druck = nil, start = nil, letzte = nil, bewegt = false,
+	pinchStart = 400, stick = Vector2.zero, zoomRein = false, zoomRaus = false }
+local sperren = {} -- { pos = Vector3, bis = Zeit }: Stellen mit festem Hindernis -> Route außen herum
+local steuerung -- ControlModule (für "selbst lenken = Autopilot aus")
+
+task.spawn(function()
+	local ok, modul = pcall(function()
+		return require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 10))
+	end)
+	if ok and modul and modul.GetControls then steuerung = modul:GetControls() end
+end)
+
+-- ============================== HILFEN ==============================
+local function flach(v) return Vector3.new(v.X, 0, v.Z) end
+local function einheit(v)
+	local m = v.Magnitude
+	return m > 1e-6 and v / m or Vector3.zero
+end
+local function kamera() return workspace.CurrentCamera end
+
+local function aktuellerSitz()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local sitz = hum and hum.SeatPart
+	if sitz and sitz:IsA("VehicleSeat") then return sitz end
+	return nil
+end
+
+-- Größtes Modell um den Sitz, das noch "Auto-groß" ist (nicht der ganze Parkplatz)
+local function autoModell(sitz)
+	local auto = (sitz.Parent and sitz.Parent:IsA("Model")) and sitz.Parent or sitz
+	local p = auto.Parent
+	while p and p ~= workspace and p:IsA("Model") do
+		local g = p:GetExtentsSize()
+		if math.max(g.X, g.Z) > 80 then break end
+		auto, p = p, p.Parent
+	end
+	return auto
+end
+
+local function attr(name, a, b)
+	local v = a:GetAttribute(name)
+	if v == nil and b then v = b:GetAttribute(name) end
+	return v
+end
+
+-- Misst das Auto aus: Länge, Breite, Front/Heck, Tempo, Lenkung
+local function erstelleProfil(sitz)
+	local auto = autoModell(sitz)
+	local cf = sitz.CFrame
+	local mitte, groesse = cf, Vector3.new(6, 4, 10)
+	if auto:IsA("Model") then mitte, groesse = auto:GetBoundingBox() end
+	local function ausdehnung(r)
+		return math.abs(mitte.RightVector:Dot(r)) * groesse.X
+			+ math.abs(mitte.UpVector:Dot(r)) * groesse.Y
+			+ math.abs(mitte.LookVector:Dot(r)) * groesse.Z
+	end
+	local laenge = math.clamp(ausdehnung(cf.LookVector), 4, 60)
+	local breite = math.clamp(ausdehnung(cf.RightVector), 3, 30)
+	local maxTempo = attr("AutopilotMaxTempo", auto, sitz) or sitz.MaxSpeed
+	if type(maxTempo) ~= "number" or maxTempo < 5 then maxTempo = 80 end
+	local lenkGrad = attr("AutopilotLenkwinkel", auto, sitz)
+	local radstand = attr("AutopilotRadstand", auto, sitz)
+	local vorneWelt = mitte.Position + cf.LookVector * (laenge / 2)
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.FilterDescendantsInstances = { auto, player.Character }
+	local bodenUnter = workspace:Raycast(vorneWelt + Vector3.new(0, 2, 0), Vector3.new(0, -30, 0), rp)
+	return {
+		sitz = sitz,
+		auto = auto,
+		vorneHoehe = bodenUnter and (vorneWelt.Y - bodenUnter.Position.Y) or 2,
+		laenge = laenge,
+		breite = breite,
+		radstand = type(radstand) == "number" and radstand or laenge * 0.6,
+		maxLenk = math.rad(type(lenkGrad) == "number" and lenkGrad or 35),
+		maxTempo = maxTempo,
+		vorneLokal = cf:PointToObjectSpace(mitte.Position + cf.LookVector * (laenge / 2)),
+		heckLokal = cf:PointToObjectSpace(mitte.Position - cf.LookVector * (laenge / 2)),
+	}
+end
+
+-- ============================== SENSOREN ==============================
+local hindernisParams = RaycastParams.new()
+hindernisParams.FilterType = Enum.RaycastFilterType.Exclude
+hindernisParams.IgnoreWater = true
+local bodenParams = RaycastParams.new()
+bodenParams.FilterType = Enum.RaycastFilterType.Exclude
+local ausschluss = {}
+
+local function setzeAusschluss(liste)
+	ausschluss = liste
+	hindernisParams.FilterDescendantsInstances = ausschluss
+	bodenParams.FilterDescendantsInstances = ausschluss
+end
+
+local function istEigen(teil)
+	if profil and (teil == profil.auto or teil:IsDescendantOf(profil.auto)) then return true end
+	local char = player.Character
+	if char and teil:IsDescendantOf(char) then return true end
+	return profil ~= nil and teil:IsA("BasePart") and teil.AssemblyRootPart == profil.sitz.AssemblyRootPart
+end
+
+-- Raycast/Spherecast, der Teile vom eigenen Auto lernt und ignoriert
+local function wirf(origin, richtung, radius, params)
+	for _ = 1, 4 do
+		local r
+		if radius then
+			r = workspace:Spherecast(origin, radius, richtung, params)
+		else
+			r = workspace:Raycast(origin, richtung, params)
+		end
+		if not r or not istEigen(r.Instance) then return r end
+		table.insert(ausschluss, r.Instance)
+		setzeAusschluss(ausschluss)
+	end
+	return nil
+end
+
+-- Abstand zum nächsten echten Hindernis (Boden und Rampen zählen nicht)
+local function hindernisStrahl(origin, richtung, laenge, radius)
+	local gefahren = 0
+	for _ = 1, 3 do
+		local r = wirf(origin, richtung * (laenge - gefahren), radius, hindernisParams)
+		if not r then return nil end
+		if r.Normal.Y > 0.7 then
+			gefahren += r.Distance + 1
+			if gefahren >= laenge then return nil end
+			origin = origin + richtung * (r.Distance + 1) + Vector3.new(0, 1.5, 0)
+		else
+			return gefahren + r.Distance, r
+		end
+	end
+	return nil
+end
+
+-- ============================== ROUTE ==============================
+local function projiziere(a, b, p)
+	local ab = flach(b - a)
+	local l2 = ab:Dot(ab)
+	if l2 < 1e-6 then return a end
+	return a:Lerp(b, math.clamp(flach(p - a):Dot(ab) / l2, 0, 1))
+end
+
+local function baueStrassennetz()
+	local ordner = workspace:FindFirstChild(CONFIG.STRASSEN_ORDNER)
+	if not ordner then return nil end
+	local knoten, nachbarn = {}, {}
+	for _, t in ipairs(ordner:GetDescendants()) do
+		if t:IsA("BasePart") then
+			table.insert(knoten, t)
+			nachbarn[t] = {}
+		end
+	end
+	if #knoten < 2 then return nil end
+	local function verbinde(a, b, einbahn)
+		if a == b or not nachbarn[a] or not nachbarn[b] then return end
+		nachbarn[a][b] = true
+		if not einbahn then nachbarn[b][a] = true end
+	end
+	for _, k in ipairs(knoten) do
+		for _, v in ipairs(k:GetChildren()) do
+			if v:IsA("ObjectValue") and v.Value then verbinde(k, v.Value, v:GetAttribute("Einbahn") == true) end
+		end
+	end
+	local autoAbstand = ordner:GetAttribute("AutoVerbinden")
+	if type(autoAbstand) == "number" and autoAbstand > 0 then
+		for i = 1, #knoten do
+			for j = i + 1, #knoten do
+				if (knoten[i].Position - knoten[j].Position).Magnitude <= autoAbstand then
+					verbinde(knoten[i], knoten[j], false)
+				end
+			end
+		end
+	end
+	local versatz = ordner:GetAttribute("SpurVersatz")
+	local breite = ordner:GetAttribute("StrassenBreite")
+	return { knoten = knoten, nachbarn = nachbarn, versatz = type(versatz) == "number" and versatz or 0,
+		breite = type(breite) == "number" and breite or nil }
+end
+
+local function aStern(netz, start, ziel)
+	local offen, inOffen = { start }, { [start] = true }
+	local g, f, von = { [start] = 0 }, { [start] = (start.Position - ziel.Position).Magnitude }, {}
+	while #offen > 0 do
+		local bi = 1
+		for i = 2, #offen do
+			if f[offen[i]] < f[offen[bi]] then bi = i end
+		end
+		local akt = table.remove(offen, bi)
+		inOffen[akt] = nil
+		if akt == ziel then
+			local weg = { akt }
+			while von[akt] do
+				akt = von[akt]
+				table.insert(weg, 1, akt)
+			end
+			return weg
+		end
+		for n in pairs(netz.nachbarn[akt]) do
+			local neu = g[akt] + (n.Position - akt.Position).Magnitude
+			for _, sp in ipairs(sperren) do
+				if sp.bis > os.clock() and (projiziere(akt.Position, n.Position, sp.pos) - sp.pos).Magnitude < CONFIG.SPERR_RADIUS then
+					neu += 1e5
+				end
+			end
+			if g[n] == nil or neu < g[n] then
+				von[n], g[n] = akt, neu
+				f[n] = neu + (n.Position - ziel.Position).Magnitude
+				if not inOffen[n] then
+					table.insert(offen, n)
+					inOffen[n] = true
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function strassenRoute(netz, von, nach, ohneVersatz)
+	local function naechster(p)
+		local best, bd = nil, CONFIG.KNOTEN_SUCHRADIUS
+		for _, k in ipairs(netz.knoten) do
+			local d = (k.Position - p).Magnitude
+			if d < bd then best, bd = k, d end
+		end
+		return best
+	end
+	local a, b = naechster(von), naechster(nach)
+	if not a or not b then return nil end
+	local weg = aStern(netz, a, b)
+	if not weg then return nil end
+	local punkte, limits = {}, {}
+	for i, k in ipairs(weg) do
+		local vorher = weg[i - 1] and weg[i - 1].Position or von
+		local nachher = weg[i + 1] and weg[i + 1].Position or nach
+		local rechts = einheit(flach(nachher - vorher)):Cross(OBEN) -- Spurversatz nach rechts
+		table.insert(punkte, k.Position + rechts * (ohneVersatz and 0 or netz.versatz))
+		local t = k:GetAttribute("Tempo")
+		table.insert(limits, type(t) == "number" and t or false)
+	end
+	return punkte, limits
+end
+
+-- Ein Abschnitt: erst Straßennetz, dann Pathfinding, sonst direkt
+local function berechneAbschnitt(von, nach, netz, ohneVersatz)
+	if netz then
+		local p, l = strassenRoute(netz, von, nach, ohneVersatz)
+		if p then return p, l, "Straßen" end
+	end
+	local ok, res = pcall(pfadRemote.InvokeServer, pfadRemote, von, nach)
+	if ok and type(res) == "table" and #res >= 2 then
+		return res, table.create(#res, false), "Navi"
+	end
+	return { von, nach }, { false, false }, "Direkt"
+end
+
+-- ============================== GUI ==============================
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutopilotGui"
+gui.ResetOnSpawn = false
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local skalen = {}
+local function passeSkalaAn()
+	local vp = kamera().ViewportSize
+	local s = math.clamp(math.min(vp.X / 640, vp.Y / 420), 0.6, 1)
+	for _, sk in ipairs(skalen) do sk.Scale = s end
+end
+local function skaliere(obj)
+	local sk = Instance.new("UIScale")
+	sk.Parent = obj
+	table.insert(skalen, sk)
+end
+
+local function rahmen(pos, groesse, anker)
+	local f = Instance.new("Frame")
+	f.AnchorPoint, f.Position, f.Size = anker, pos, groesse
+	f.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+	f.BackgroundTransparency = 0.12
+	f.Visible = false
+	Instance.new("UICorner", f).CornerRadius = UDim.new(0, 14)
+	skaliere(f)
+	f.Parent = gui
+	return f
+end
+
+local function text(t, pos, groesse, eltern, fett, punkt)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Position, l.Size = pos, groesse
+	l.Font = fett and Enum.Font.GothamBold or Enum.Font.GothamMedium
+	l.TextSize = punkt or 16
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.TextTruncate = Enum.TextTruncate.AtEnd
+	l.Text = t
+	l.Parent = eltern
+	return l
+end
+
+local function knopf(t, pos, groesse, eltern)
+	local b = Instance.new("TextButton")
+	b.Text = t
+	b.Position, b.Size = pos, groesse
+	b.BackgroundColor3 = GRAU
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 17
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 10)
+	b.Parent = eltern
+	return b
+end
+
+local karteKnopf = knopf("Karte (M)", UDim2.new(1, -20, 1, -20), UDim2.fromOffset(120, 50), gui)
+karteKnopf.AnchorPoint = Vector2.new(1, 1)
+karteKnopf.Visible = false
+skaliere(karteKnopf)
+
+local panel = rahmen(UDim2.new(0.5, 0, 1, -20), UDim2.fromOffset(560, 150), Vector2.new(0.5, 1))
+local hinweis = text("", UDim2.fromOffset(15, 8), UDim2.new(1, -30, 0, 28), panel)
+local modusKnoepfe = {}
+for i, m in ipairs(CONFIG.MODI) do
+	modusKnoepfe[i] = knopf(i .. " " .. m.name, UDim2.fromOffset(15 + (i - 1) * 100, 44), UDim2.fromOffset(90, 44), panel)
+end
+local losKnopf      = knopf("Losfahren",     UDim2.fromOffset(325, 44), UDim2.fromOffset(220, 44), panel)
+local mehrfachKnopf = knopf("Mehrere: Aus",  UDim2.fromOffset(15, 96),  UDim2.fromOffset(130, 44), panel)
+local leerenKnopf   = knopf("Leeren",        UDim2.fromOffset(155, 96), UDim2.fromOffset(90, 44), panel)
+local autoKnopf     = knopf("Zum Auto",      UDim2.fromOffset(255, 96), UDim2.fromOffset(110, 44), panel)
+local zuKnopf       = knopf("Zurück",        UDim2.fromOffset(375, 96), UDim2.fromOffset(170, 44), panel)
+
+local fadenkreuz = text("+", UDim2.new(0.5, -20, 0.5, -20), UDim2.fromOffset(40, 40), gui, true, 36)
+fadenkreuz.TextXAlignment = Enum.TextXAlignment.Center
+fadenkreuz.Visible = false
+
+local status = rahmen(UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(470, 64), Vector2.new(0.5, 0))
+local zeile1 = text("", UDim2.fromOffset(15, 6), UDim2.new(1, -115, 0, 24), status, true, 17)
+local zeile2 = text("", UDim2.fromOffset(15, 32), UDim2.new(1, -115, 0, 22), status, false, 14)
+local stopKnopf = knopf("Stop", UDim2.new(1, -95, 0, 10), UDim2.fromOffset(80, 44), status)
+
+local debugRahmen = rahmen(UDim2.new(0, 10, 1, -10), UDim2.fromOffset(620, 72), Vector2.new(0, 1))
+local debugText = text("", UDim2.fromOffset(10, 4), UDim2.new(1, -20, 1, -8), debugRahmen, false, 13)
+debugText.TextYAlignment = Enum.TextYAlignment.Top
+debugText.TextWrapped = true
+
+passeSkalaAn()
+kamera():GetPropertyChangedSignal("ViewportSize"):Connect(passeSkalaAn)
+
+local function zeigeModus()
+	for i, b in ipairs(modusKnoepfe) do
+		b.BackgroundColor3 = i == modusNr and CONFIG.MODI[i].farbe or GRAU
+	end
+	losKnopf.BackgroundColor3 = CONFIG.MODI[modusNr].farbe
+end
+
+-- ============================== MARKER ==============================
+local markerOrdner = Instance.new("Folder")
+markerOrdner.Name = "AutopilotMarker"
+markerOrdner.Parent = workspace
+local routenOrdner = Instance.new("Folder", markerOrdner)
+local stoppOrdner = Instance.new("Folder", markerOrdner)
+local highlight
+
+local function kugel(eltern, pos, groesse, farbe)
+	local p = Instance.new("Part")
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Material = Enum.Material.Neon
+	p.Shape = Enum.PartType.Ball
+	p.Size = Vector3.one * groesse
+	p.Color = farbe
+	p.Position = pos
+	p.Parent = eltern
+	return p
+end
+
+local function zeichneStopps()
+	stoppOrdner:ClearAllChildren()
+	local farbe = CONFIG.MODI[modusNr].farbe
+	for i = naechsterStopp, #stopps do
+		local istZiel = i == #stopps
+		local k = kugel(stoppOrdner, stopps[i] + Vector3.new(0, 4, 0), istZiel and 12 or 8, farbe)
+		local bb = Instance.new("BillboardGui")
+		bb.Size = UDim2.fromOffset(70, 30)
+		bb.StudsOffset = Vector3.new(0, 9, 0)
+		bb.AlwaysOnTop = true
+		bb.Adornee = k
+		local t = text(istZiel and "Ziel" or ("Stopp " .. i), UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), bb, true, 18)
+		t.TextXAlignment = Enum.TextXAlignment.Center
+		t.TextStrokeTransparency = 0.3
+		bb.Parent = k
+	end
+end
+
+local function zeichneRoute()
+	routenOrdner:ClearAllChildren()
+	if not route then return end
+	local P, anzahl = route.punkte, 0
+	for i = 1, #P - 1 do
+		local schritte = math.max(1, math.floor((P[i + 1] - P[i]).Magnitude / 8))
+		for s = 0, schritte - 1 do
+			if anzahl >= 400 then return end
+			local k = kugel(routenOrdner, P[i]:Lerp(P[i + 1], s / schritte) + Vector3.new(0, 1, 0), 2.2, BLAU)
+			k:SetAttribute("Seg", i)
+			anzahl += 1
+		end
+	end
+end
+
+local function entferneAlteRoutenpunkte()
+	for _, k in ipairs(routenOrdner:GetChildren()) do
+		if (k:GetAttribute("Seg") or 0) < segIdx then k:Destroy() end
+	end
+end
+
+-- ============================== STEUERUNG ==============================
+local function sitzSetzen(sitz, gas, lenken)
+	-- erst ganzzahlig, dann Float (A-Chassis & Co. lesen die Floats)
+	sitz.Throttle = gas > 0.1 and 1 or (gas < -0.1 and -1 or 0)
+	sitz.Steer = lenken > 0.2 and 1 or (lenken < -0.2 and -1 or 0)
+	sitz.ThrottleFloat = gas
+	sitz.SteerFloat = lenken
+	sitz:SetAttribute("AutopilotGas", gas)
+	sitz:SetAttribute("AutopilotLenkung", lenken)
+	sitz:SetAttribute("AutopilotAktiv", aktiv)
+end
+
+local function stop(grund, fertig)
+	aktiv = false
+	route = nil
+	routenVersion += 1 -- laufende Berechnungen verwerfen
+	if profil and profil.sitz.Parent then sitzSetzen(profil.sitz, 0, 0) end
+	routenOrdner:ClearAllChildren()
+	if fertig then
+		stopps, naechsterStopp = {}, 1
+	end
+	zeichneStopps()
+	zeile1.Text = grund
+	zeile2.Text = (not fertig and #stopps > 0) and "Karte öffnen und Losfahren = weiterfahren" or ""
+	task.delay(3, function()
+		if not aktiv then status.Visible = false end
+	end)
+end
+
+-- ============================== IDEALLINIE ==============================
+-- 1) Route in gleichmäßige Punkte zerlegen  2) links/rechts messen, wie viel Platz ist (Wände, Boden, Wasser)
+-- 3) Linie mit minimaler Krümmung im freien Korridor berechnen = Kurven schneiden, Scheitelpunkt treffen
+local function resample(P, L, abstand)
+	local Q, LQ = { P[1] }, { L[1] or false }
+	local seit = 0
+	for i = 1, #P - 1 do
+		local a, b = P[i], P[i + 1]
+		local len = flach(b - a).Magnitude
+		local pos = abstand - seit
+		while pos < len do
+			table.insert(Q, a:Lerp(b, pos / len))
+			table.insert(LQ, L[i] or false)
+			pos += abstand
+		end
+		seit = len - (pos - abstand)
+	end
+	if flach(P[#P] - Q[#Q]).Magnitude < abstand * 0.3 and #Q > 1 then
+		Q[#Q], LQ[#LQ] = P[#P], L[#P] or false
+	else
+		table.insert(Q, P[#P])
+		table.insert(LQ, L[#P] or false)
+	end
+	return Q, LQ
+end
+
+local function normalenUndLaengen(Q)
+	local N, S, n = {}, { 0 }, #Q
+	for i = 1, n do
+		local t = einheit(flach(Q[math.min(i + 1, n)] - Q[math.max(i - 1, 1)]))
+		if t == Vector3.zero then t = Vector3.new(0, 0, -1) end
+		N[i] = t:Cross(OBEN) -- zeigt nach rechts
+		if i > 1 then S[i] = S[i - 1] + flach(Q[i] - Q[i - 1]).Magnitude end
+	end
+	return N, S
+end
+
+local function kruemmungen(P)
+	local roh, n = { 0 }, #P
+	for i = 2, n - 1 do
+		local a, b, c = flach(P[i - 1]), flach(P[i]), flach(P[i + 1])
+		local prod = (b - a).Magnitude * (c - b).Magnitude * (c - a).Magnitude
+		roh[i] = prod > 1e-6 and 2 * (b - a):Cross(c - a).Magnitude / prod or 0
+	end
+	roh[n] = 0
+	local K = {}
+	for i = 1, n do -- Messrauschen glätten
+		K[i] = (roh[math.max(i - 1, 1)] + roh[i] * 2 + roh[math.min(i + 1, n)]) / 4
+	end
+	return K
+end
+
+local function korridor(Q, N, kappe, version)
+	local links, rechts = {}, {}
+	local halbeAuto = profil.breite / 2 + 1
+	for i = 1, #Q do
+		local mitteBoden = wirf(Q[i] + Vector3.new(0, 8, 0), Vector3.new(0, -24, 0), nil, bodenParams)
+		local mitteY = mitteBoden and mitteBoden.Position.Y or Q[i].Y
+		local nrm = (mitteBoden and mitteBoden.Normal.Y > 0.5) and mitteBoden.Normal or OBEN
+		for seite = -1, 1, 2 do
+			local dir = N[i] * seite
+			local frei = kappe
+			local wand = wirf(Vector3.new(Q[i].X, mitteY + 2.5, Q[i].Z), dir * kappe, nil, hindernisParams)
+			if wand and wand.Normal.Y < 0.7 then frei = wand.Distance end
+			for _, f in ipairs({ 0.33, 0.66, 1 }) do
+				local seitlich = dir * (frei * f)
+				local p = Vector3.new(Q[i].X, mitteY, Q[i].Z) + seitlich
+				local erwartetY = mitteY - (nrm.X * seitlich.X + nrm.Z * seitlich.Z) / nrm.Y -- Fahrbahnebene (Schräglage)
+				local boden = wirf(Vector3.new(p.X, erwartetY + 8, p.Z), Vector3.new(0, -20, 0), nil, bodenParams)
+				if not boden or boden.Material == Enum.Material.Water or math.abs(boden.Position.Y - erwartetY) > 2.5 then
+					frei *= (f - 0.33)
+					break
+				end
+			end
+			local wert = math.max(0, frei - halbeAuto)
+			if seite < 0 then links[i] = wert else rechts[i] = wert end
+		end
+		if i % 15 == 0 then
+			task.wait()
+			if version ~= routenVersion then return nil end
+		end
+	end
+	return links, rechts
+end
+
+local function optimiere(Q, N, links, rechts, runden, grenze, version)
+	-- Minimiert die Krümmung (zweite Ableitung) der Linie im erlaubten Korridor.
+	-- Ein Punkt wird jeweils auf die "glatteste" Lage gesetzt: (4·(Nachbarn) − (übernächste)) / 6,
+	-- mit Überrelaxation (schneller fertig) und am Korridorrand begrenzt.
+	local n = #Q
+	local o, lo, hi = table.create(n, 0), table.create(n, 0), table.create(n, 0)
+	for i = 1, n do
+		lo[i], hi[i] = -math.min(links[i], grenze), math.min(rechts[i], grenze)
+	end
+	lo[1], hi[1], lo[n], hi[n] = 0, 0, 0, 0
+	if n < 5 then return o end
+	local function p(i) return Q[i] + N[i] * o[i] end
+	local arbeit = 0
+	for _ = 1, runden do
+		for i = 2, n - 1 do
+			local ziel
+			if i == 2 or i == n - 1 then
+				ziel = (p(i - 1) + p(i + 1)) / 2
+			else
+				ziel = ((p(i - 1) + p(i + 1)) * 4 - p(i - 2) - p(i + 2)) / 6
+			end
+			local delta = flach(ziel - p(i)):Dot(N[i])
+			o[i] = math.clamp(o[i] + delta * 1.6, lo[i], hi[i])
+		end
+		arbeit += n
+		if arbeit > 6000 then -- Rechenarbeit auf mehrere Frames verteilen (kein Ruckeln)
+			arbeit = 0
+			task.wait()
+			if version ~= routenVersion then return nil end
+		end
+	end
+	return o
+end
+
+-- 3D: jeden Linienpunkt auf den echten Boden setzen und daraus Steigung, Kuppen/Senken und Querneigung ablesen
+local function glaette3(t, runden)
+	local n = #t
+	for _ = 1, runden do
+		local alt = table.clone(t)
+		for i = 2, n - 1 do t[i] = (alt[i - 1] + alt[i] * 2 + alt[i + 1]) / 4 end
+	end
+end
+
+local function hoehenProfil(P, N, S)
+	local n = #P
+	local Y, quer, richtung = {}, {}, {}
+	for i = 1, n do
+		local r = wirf(P[i] + Vector3.new(0, 12, 0), Vector3.new(0, -40, 0), nil, bodenParams)
+		if r and r.Normal.Y > 0.5 then
+			P[i] = Vector3.new(P[i].X, r.Position.Y, P[i].Z)
+			quer[i] = r.Normal:Dot(N[i]) -- > 0: Fahrbahn neigt sich nach rechts hin ab (hilft in Rechtskurven)
+		else
+			quer[i] = i > 1 and quer[i - 1] or 0
+		end
+		Y[i] = P[i].Y
+	end
+	glaette3(Y, 2)
+	local steig, kv = table.create(n, 0), table.create(n, 0)
+	for i = 2, n - 1 do
+		local d1, d2 = math.max(S[i] - S[i - 1], 0.1), math.max(S[i + 1] - S[i], 0.1)
+		steig[i] = (Y[i + 1] - Y[i - 1]) / (d1 + d2)
+		kv[i] = ((Y[i + 1] - Y[i]) / d2 - (Y[i] - Y[i - 1]) / d1) / ((d1 + d2) / 2) -- < 0 = Kuppe, > 0 = Senke
+	end
+	steig[1], steig[n] = steig[math.min(2, n)], steig[math.max(n - 1, 1)]
+	glaette3(kv, 2)
+	-- Kurvenrichtung (+1 = rechts), damit die Querneigung richtig zählt
+	for i = 1, n do
+		local a, b, c = P[math.max(i - 1, 1)], P[i], P[math.min(i + 1, n)]
+		local y = flach(b - a):Cross(flach(c - b)).Y
+		richtung[i] = y < -1e-6 and 1 or (y > 1e-6 and -1 or 0)
+	end
+	return steig, kv, quer, richtung
+end
+
+local function machRoute(Q, NQ, limits, links, rechts, o, art)
+	local P = {}
+	for i = 1, #Q do P[i] = Q[i] + NQ[i] * o[i] end
+	local N, S = normalenUndLaengen(P)
+	local minOff, maxOff = {}, {}
+	for i = 1, #Q do
+		minOff[i], maxOff[i] = -links[i] - o[i], rechts[i] - o[i]
+	end
+	local steig, kv, quer, richtung = hoehenProfil(P, N, S)
+	return { punkte = P, N = N, S = S, kappa = kruemmungen(P), limits = limits,
+		steig = steig, kv = kv, quer = quer, richtung = richtung,
+		minOff = minOff, maxOff = maxOff, art = art, neu = true }
+end
+
+-- Punkt auf der Linie bei Bogenlänge s (+ Normale nach rechts)
+local function linienPunkt(r, ab, s)
+	local P, S, n = r.punkte, r.S, #r.punkte
+	if s >= S[n] then return P[n], r.N[n], n end
+	if s <= 0 then return P[1], r.N[1], 1 end
+	local i = math.clamp(ab, 1, n - 1)
+	while i > 1 and S[i] > s do i -= 1 end
+	while i < n - 1 and S[i + 1] < s do i += 1 end
+	local t = (s - S[i]) / math.max(S[i + 1] - S[i], 1e-6)
+	return P[i]:Lerp(P[i + 1], t), einheit(r.N[i]:Lerp(r.N[i + 1], t)), i
+end
+
+local function berechneRoute()
+	local sitz = aktuellerSitz()
+	if not sitz or #stopps == 0 then return end
+	routenVersion += 1
+	local version = routenVersion
+	letzteBerechnung = os.clock()
+	local m = CONFIG.MODI[modusNr]
+	task.spawn(function()
+		local netz = baueStrassennetz()
+		local punkte, limits, arten = { sitz.Position }, { false }, {}
+		local von = sitz.Position
+		for i = naechsterStopp, #stopps do
+			local p, l, art = berechneAbschnitt(von, stopps[i], netz, m.rennlinie)
+			if version ~= routenVersion then return end
+			for j = 1, #p do
+				table.insert(punkte, p[j])
+				table.insert(limits, l[j])
+			end
+			table.insert(punkte, stopps[i])
+			table.insert(limits, false)
+			arten[art] = true
+			von = stopps[i]
+		end
+		if version ~= routenVersion or not aktiv then return end
+		local P, L = {}, {}
+		for j = 1, #punkte do
+			if #P == 0 or flach(punkte[j] - P[#P]).Magnitude > 1 then
+				table.insert(P, punkte[j])
+				table.insert(L, limits[j])
+			end
+		end
+		if #P < 2 then
+			table.insert(P, stopps[#stopps] + Vector3.new(0.5, 0, 0.5))
+			table.insert(L, false)
+		end
+		local artText = {}
+		for a in pairs(arten) do table.insert(artText, a) end
+		artText = table.concat(artText, "+")
+
+		-- Phase 1: sofort losfahren (Mittellinie, wenig Spielraum)
+		local Q, LQ = resample(P, L, CONFIG.LINIEN_ABSTAND)
+		local NQ = normalenUndLaengen(Q)
+		local n = #Q
+		route = machRoute(Q, NQ, LQ, table.create(n, 2), table.create(n, 2), table.create(n, 0), artText)
+		zeichneRoute()
+
+		-- Phase 2: Platz messen und Ideallinie rechnen, dann nahtlos umschalten
+		local kappe = CONFIG.KORRIDOR_MAX
+		if arten["Straßen"] and netz and netz.breite then kappe = math.min(kappe, netz.breite / 2) end
+		local links, rechts = korridor(Q, NQ, kappe, version)
+		if not links or version ~= routenVersion or not aktiv then return end
+		local grenze = m.rennlinie and math.huge or m.spurToleranz
+		local o = optimiere(Q, NQ, links, rechts, m.rennlinie and 1500 or 200, grenze, version)
+		if not o or version ~= routenVersion or not aktiv then return end
+		route = machRoute(Q, NQ, LQ, links, rechts, o, artText .. (m.rennlinie and " · Ideallinie" or ""))
+		zeichneRoute()
+	end)
+end
+
+-- ============================== KALIBRIERUNG (lernt das Auto während der Fahrt) ==============================
+-- Statt geschätzter Werte misst er live, wie das Auto WIRKLICH reagiert:
+--   lenkGain = Kurvenkrümmung pro Lenkeinheit (je Tempobereich), beschl/brems = echte Beschleunigung/Bremskraft,
+--   grip = Querbeschleunigung, ab der das Auto rutscht. Bleibt pro Auto-Modell für die Sitzung gespeichert.
+local KAL_BINS = 8
+local kalibrierCache = {}
+local kal
+local mess = { vPrev = 0, aGlatt = 0, lenkenPrev = 0, lenkenPrev2 = 0, gasPrev = 0, kappaI = 0,
+	querFehler = 0, schlupf = 0, takt = 0 }
+
+local function bin(v)
+	return math.clamp(math.floor(math.abs(v) / profil.maxTempo * KAL_BINS) + 1, 1, KAL_BINS)
+end
+
+local function neueKalibrierung()
+	local key = profil.auto:GetFullName()
+	if kalibrierCache[key] then return kalibrierCache[key] end
+	local g0 = math.tan(profil.maxLenk) / profil.radstand -- Startwert aus der Fahrzeuggeometrie
+	local k = { lenkGain = {}, beschl = {}, brems = {}, grip = 80, proben = 0 }
+	for i = 1, KAL_BINS do
+		k.lenkGain[i], k.beschl[i], k.brems[i] = g0, 25, 35
+	end
+	kalibrierCache[key] = k
+	return k
+end
+
+local function lerneWert(tabelle, b, wert, rate)
+	-- Nachbar-Tempobereiche lernen schwächer mit, damit die Tabelle glatt bleibt
+	for i = math.max(1, b - 1), math.min(KAL_BINS, b + 1) do
+		local r = i == b and rate or rate * 0.3
+		tabelle[i] += (wert - tabelle[i]) * r
+	end
+end
+
+local function lerne(v, a, kappaM, beta, aLat, eben)
+	local b = bin(v)
+	local ruhig = math.abs(mess.lenkenPrev - mess.lenkenPrev2) < 0.03
+	if v > 4 and kappaM and math.abs(mess.lenkenPrev) > 0.08 and math.abs(beta) < math.rad(5) and ruhig then
+		local g = kappaM / mess.lenkenPrev
+		local alt = kal.lenkGain[b]
+		if g > alt * 0.25 and g < alt * 4 then
+			lerneWert(kal.lenkGain, b, g, 0.04)
+			kal.proben += 1
+		end
+	end
+	if mess.gasPrev > 0.9 and v > 1 and a > 0 then lerneWert(kal.beschl, b, a, 0.05) end
+	-- auch Teilbremsungen zählen: die Bremse wirkt anteilig zum Pedal
+	-- erst ab halbem Pedal: sonst verfälscht der Rollwiderstand die Hochrechnung
+	if mess.gasPrev < -0.6 and v > 2 and a < 0 then lerneWert(kal.brems, b, -a / math.min(1, -mess.gasPrev), 0.05 * -mess.gasPrev) end
+	if eben and v > 8 then
+		-- Reibungskreis: quer UND längs zusammen (im Rennen wird in der Kurve fast immer gebremst oder Gas gegeben)
+		local aT = math.sqrt(aLat * aLat + (math.abs(a) < 40 and a * a or 0))
+		if math.abs(beta) > math.rad(7) and math.abs(mess.gasPrev) < 0.5 then
+			kal.grip += (aT - kal.grip) * 0.2  -- rutscht: Grenze runter
+		elseif aT > kal.grip then
+			kal.grip += (aT - kal.grip) * 0.05 -- hält mehr als gedacht: Grenze rauf
+		end
+		kal.grip = math.clamp(kal.grip, 10, 400)
+	end
+end
+
+-- ============================== VERKEHR ==============================
+-- Merkt sich alle Personen (Humanoid) und Fahrzeuge (VehicleSeat), um vorherzusagen, wo sie gleich sind.
+local agenten = {} -- [BasePart] = Radius
+
+local function pruefeAgent(obj)
+	if obj:IsA("Humanoid") then
+		local function eintragen()
+			local mdl = obj.Parent
+			local root = mdl and (mdl:FindFirstChild("HumanoidRootPart") or (mdl:IsA("Model") and mdl.PrimaryPart))
+			if root and root:IsA("BasePart") then agenten[root] = 2 return true end
+			return false
+		end
+		if not eintragen() then task.delay(1, eintragen) end
+	elseif obj:IsA("VehicleSeat") then
+		agenten[obj] = 3.5
+	end
+end
+for _, d in ipairs(workspace:GetDescendants()) do pruefeAgent(d) end
+workspace.DescendantAdded:Connect(pruefeAgent)
+
+local function sammleAgenten(start, v, horizont)
+	local nahe = {}
+	local reichweite = 40 + (v + 30) * horizont
+	for teil, r in pairs(agenten) do
+		if not teil.Parent then
+			agenten[teil] = nil
+		elseif not istEigen(teil) then
+			local vel = flach(teil.AssemblyLinearVelocity)
+			if vel.Magnitude > 1 and flach(teil.Position - start).Magnitude < reichweite then
+				table.insert(nahe, { p = teil.Position, v = vel, r = r })
+			end
+		end
+	end
+	return nahe
+end
+
+-- ============================== DEBUG-ANZEIGE ==============================
+local debugAn = false
+local debugTeile = {}
+local function debugKugel(i, pos, farbe)
+	local k = debugTeile[i]
+	if not k then
+		k = kugel(markerOrdner, pos, 1.6, farbe)
+		debugTeile[i] = k
+	end
+	k.Position = pos
+	k.Transparency = debugAn and 0 or 1
+end
+
+-- ============================== PLANER ==============================
+-- Rechnet jeden Physikschritt mehrere mögliche Fahrlinien (seitlich versetzt zur Ideallinie) durch:
+-- Ist da ein Hindernis? Kreuzt gleich jemand? Wie viel Tempo kostet das? Wie weit weg von der Ideallinie?
+-- Gewählt wird die Linie mit den geringsten Kosten. Im Rennmodus kostet Tempoverlust viel und Ausweichen
+-- wenig: er fährt drumherum statt zu bremsen und überholt. Im Chill-Modus ist es umgekehrt.
+local planer = { d = 0, naechste = 0, vErlaubt = math.huge, grund = nil, Lt = 15, sH = 0, sAb = 0, m0 = 0, praez = 0.5,
+	alt = nil, altZeit = 0, dichtSeit = 0, ausgewichen = 0, gebremst = 0 }
+
+-- Ausweichkurve (Hermite): startet mit dem jetzigen Versatz d0 UND der jetzigen Schräglage m0 (keine Delle beim
+-- Einlenken), endet nach Lt Studs gerade auf Versatz d
+local function herm(d0, m0, d, Lt, s)
+	local x = math.clamp(s / Lt, 0, 1)
+	if x >= 1 then return d, 0 end
+	local x2, x3 = x * x, x * x * x
+	return d0 + (d - d0) * (3 * x2 - 2 * x3) + Lt * m0 * (x3 - 2 * x2 + x),
+		(d - d0) * (6 * x - 6 * x2) / Lt + m0 * (3 * x2 - 4 * x + 1)
+end
+-- mit Halte-Strecke sH: erst auf d0 bleiben (Slalom: am ersten Hindernis vorbei), danach versetzen
+local function pfad(d0, m0, d, Lt, sH, s)
+	if not sH or sH <= 0 then return herm(d0, m0, d, Lt, s) end
+	if s < sH then return herm(d0, m0, d0, sH, s) end
+	return herm(d0, 0, d, Lt, s - sH)
+end
+-- rollend vorlassen: höchstes Tempo vc, bei dem das Auto (erst bremsen, dann rollen) nicht vor tZ dort ist
+local function nachTempo(v, b, an, tZ)
+	local function T(vc)
+		if vc >= v then return an / math.max(v, 0.1) end
+		local db = (v * v - vc * vc) / (2 * b)
+		if db >= an then return (v - math.sqrt(math.max(0, v * v - 2 * b * an))) / b end
+		return (v - vc) / b + (an - db) / math.max(vc, 0.01)
+	end
+	local lo, hi = 0, math.max(v, an / tZ)
+	if T(hi) >= tZ then return hi end
+	for _ = 1, 20 do
+		local mm = (lo + hi) / 2
+		if T(mm) >= tZ then lo = mm else hi = mm end
+	end
+	return lo
+end
+-- größte Krümmung dieser Kurve -> wie schnell darf man sie fahren?
+local function hermKmax(dd, m0, Lt)
+	return math.max(math.abs(6 * dd - 4 * Lt * m0), math.abs(-6 * dd + 2 * Lt * m0)) / (Lt * Lt)
+end
+
+local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWunsch, m, bremsEff, querEff)
+	local v = math.max(tempo, 0)
+	local H = math.max(110, v * 2.6)                    -- so weit voraus wird geprüft
+	local LtN = math.max(14, v * 0.7)                  -- normaler Spurwechsel
+	local qG = querEff * 0.92
+	local nahe = sammleAgenten(sensorStart, v, CONFIG.VORHERSAGE_SEKUNDEN) -- 360°: alles rundherum, was sich bewegt
+	local vEff = math.max(v, 3)
+	local vPlan = math.max(3, (v + math.min(v, vWunsch)) / 2) -- Tempo, mit dem er dort wirklich ankommt
+	local luecke = m.minLuecke + m.zeitLuecke * v * 0.5
+	local rad = radius + math.min(planer.praez, 0.6) -- Sicherheitsabstand passt sich an, wie genau er gerade fährt
+	local hRest = (planer.sH > 0 and sAuto >= planer.sAb) and math.floor(math.max(0, planer.sH - (sAuto - planer.sAb)) + 0.5) or 0
+	local function punkt(d, Lt, s, sH)
+		local p, nrm, i = linienPunkt(r, idx, sAuto + s)
+		local o = pfad(d0, m0, d, Lt, sH, s)
+		return p + nrm * o, o, i
+	end
+
+	local kandidaten = {}
+	local function dazu(d)
+		table.insert(kandidaten, { d, LtN })
+		local dd = math.abs(d - d0)
+		if dd > 0.5 then -- schnelle, scharfe Variante: so knapp wie die Haftung es erlaubt
+			local LtK = math.max(6, math.sqrt(6 * dd * v * v / math.max(qG, 1)))
+			if LtK < LtN * 0.8 then table.insert(kandidaten, { d, LtK })
+			elseif LtK > LtN * 1.2 then table.insert(kandidaten, { d, math.min(LtK * 1.15, H * 0.8) }) end -- lang und sanft: zurück ohne Tempoverlust
+		end
+	end
+	dazu(d0); dazu(0); dazu(planer.d)
+	for d = -CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_SCHRITT do dazu(d) end
+
+	local beste, linie
+	local alleFest = true -- stößt jede Linie auf etwas Festes? Dann ist die Straße zu
+	local function bewerte(d, Lt, sH, erster)
+		local imKorridor = true
+		for k = 2, 4 do
+			local s = math.max(Lt + sH, H * k / 4)
+			if s <= H then
+				local _, o, i = punkt(d, Lt, s, sH)
+				if o < r.minOff[i] - 0.01 or o > r.maxOff[i] + 0.01 then imKorridor = false break end
+			end
+		end
+		if imKorridor or erster then
+			local vErlaubt, grund, statisch, trefferPos, personDa = vWunsch, nil, false, nil, false
+			-- feste Hindernisse und Autos auf dieser Linie (Strahlen folgen dem Boden: Rampen und Kuppen zählen nicht)
+			local von, gefahren = sensorStart, 0
+			for k = 1, 8 do
+				local p = punkt(d, Lt, H * k / 8, sH) + Vector3.new(0, h, 0)
+				local seg = p - von
+				local len = seg.Magnitude
+				if len > 0.1 then
+					local dist, treffer = hindernisStrahl(von, seg / len, len, rad)
+					if dist then
+						local teil = treffer.Instance
+						local hitV = teil:IsA("BasePart") and math.max(teil.AssemblyLinearVelocity:Dot(seg / len), 0) or 0
+						local mdl = teil:FindFirstAncestorOfClass("Model")
+						local hum = mdl and mdl:FindFirstChildOfClass("Humanoid")
+						local frei = gefahren + dist
+						if hum and m.personen == false then break end -- Rennen: Fußgänger zählen nicht
+						local vH = frei < m.minLuecke * 0.5 and 0 or hitV + math.sqrt(2 * bremsEff * math.max(0, frei - luecke))
+						if vH < vErlaubt then
+							vErlaubt = vH
+							grund = (hum and hum.Health > 0) and "Person voraus" or (hitV > 3 and "Folge Fahrzeug" or "Hindernis")
+							statisch = hitV < 1 and not hum and not (mdl and mdl:FindFirstChildWhichIsA("VehicleSeat", true)) -- stehende Autos (Stau, Ampel) fahren gleich weiter
+							trefferPos = treffer.Position
+						end
+						break
+					end
+					gefahren += len
+				end
+				von = p
+			end
+			-- Personen: Zeitfenster. Wann ist die Person auf meiner Linie, wann bin ich dort? Überschneidet sich das,
+			-- fahre ich so langsam, dass ich erst danach ankomme (rollend vorlassen) – oder halte davor.
+			for _, a in ipairs(nahe) do
+				if a.r < 3 and m.personen ~= false then
+					local weg = a.v * 6
+					local l2 = math.max(weg:Dot(weg), 1e-6)
+					local vp = math.max(a.v.Magnitude, 1)
+					local rz = profil.breite / 2 + a.r + math.max(rad - radius, 0.4) + 0.6
+					for k = 0, 40 do
+						local sK = k * H / 40
+						local q = punkt(d, Lt, sK, sH)
+						local u = math.clamp(flach(q - a.p):Dot(weg) / l2, 0, 1)
+						if flach(a.p + weg * u - q).Magnitude < rz + 2.6 then
+							local tEin = math.max(0, (u * 6 * vp - rz - 2.6) / vp)
+							local tAus = (u * 6 * vp + rz + 2.6) / vp
+							local an, ab = math.max(0, sK - profil.laenge / 2), sK + profil.laenge / 2
+							if an / math.max(v, vPlan) < tAus + 0.3 and ab / vPlan + 0.8 > tEin then
+								local hs = math.max(0, an - 1)
+								local vStopp = hs < m.minLuecke * 0.3 and 0 or math.sqrt(2 * bremsEff * math.max(0, hs - m.minLuecke * 0.5))
+								local vNach = nachTempo(v, bremsEff, an, tAus + 0.4)
+								local vP = math.max(vStopp, vNach)
+								personDa = true
+								if vP < vErlaubt then vErlaubt, grund = vP, "Lasse Person vorbei" end
+							end
+							break
+						end
+					end
+				end
+			end
+			-- bewegte Autos (360°, auch von hinten/seitlich): kreuzen sie meine Linie? Zeitfenster ±0,35 s
+			if #nahe > 0 then
+				for j = 1, 20 do
+					local t = j * CONFIG.VORHERSAGE_SEKUNDEN / 20
+					local s = vPlan * t
+					if s > H then break end
+					local mein = punkt(d, Lt, s + profil.laenge / 2, sH)
+					local treffer
+					for _, a in ipairs(nahe) do
+						if a.r >= 3 or m.personen ~= false then -- Autos UND Personen (auch wer längs der Straße entgegenkommt)
+							for _, dt2 in ipairs({ 0, 0.35, -0.35 }) do
+								if flach(a.p + a.v * math.max(0, t + dt2) - mein).Magnitude < profil.breite / 2 + a.r + (rad - radius) + 1 then
+									treffer = a
+									break
+								end
+							end
+							if treffer then break end
+						end
+					end
+					if treffer then
+						local vA = math.sqrt(2 * bremsEff * math.max(0, s - m.minLuecke))
+						if vA < vErlaubt then vErlaubt, grund = vA, treffer.r < 3 and "Person im Weg" or "Fahrzeug kreuzt gleich" end
+						break
+					end
+				end
+			end
+			-- Ausweichkurve selbst: nur so schnell, wie die Haftung sie hergibt
+			local km = sH > 0 and math.max(hermKmax(0, m0, sH), hermKmax(d - d0, 0, Lt)) or hermKmax(d - d0, m0, Lt)
+			if km > 1e-4 then
+				local vS = math.sqrt(qG / km)
+				if vS < vErlaubt then vErlaubt, grund = vS, grund or "Ausweichen" end
+			end
+			-- Warten lohnt nur, wenn sich das Hindernis bewegt: vor stehenden Dingen kostet Stehen extra
+			local kosten = (vWunsch - vErlaubt) * (m.zeitGewicht + (statisch and 3 or 0))
+				+ math.abs(d) * m.abweichGewicht
+				+ math.abs(d - planer.d) * 0.1
+				+ ((math.abs(planer.d) > 2 and math.abs(d) > 2 and (d > 0) ~= (planer.d > 0)) and 25 or 0) -- Seite halten, nicht hin und her
+				+ (sH > 0 and 2 or 0) + math.abs(sH - hRest) * 0.02
+			if not imKorridor then kosten += 60 end
+			local k = { d = d, Lt = Lt, sH = sH, kosten = kosten, v = vErlaubt, grund = grund, statisch = statisch,
+				pos = trefferPos, person = personDa }
+			if d == 0 and Lt == LtN and sH == 0 then linie = k end
+			if not (statisch and vErlaubt < vWunsch - 5) then alleFest = false end
+			if not beste or kosten < beste.kosten then beste = k end
+		end
+	end
+	for nr, kd in ipairs(kandidaten) do bewerte(kd[1], kd[2], 0, nr == 1) end
+	-- Slalom: erst geradeaus halten, dann versetzen (eine Kurve allein kommt nicht an zwei Hindernissen vorbei)
+	if beste.v < vWunsch - 2 then
+		local halte = { 15, 30, 50 }
+		if hRest > 0 and hRest ~= 15 and hRest ~= 30 and hRest ~= 50 then table.insert(halte, hRest) end
+		for _, sH in ipairs(halte) do
+			if sH <= H * 0.7 then
+				for d = -CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_SCHRITT do
+					local dd = math.abs(d - d0)
+					if dd >= 1.5 then
+						bewerte(d, LtN, sH, false)
+						local LtK = math.max(6, math.sqrt(6 * dd * v * v / math.max(qG, 1)))
+						if LtK < LtN * 0.8 then bewerte(d, LtK, sH, false) end
+					end
+				end
+			end
+		end
+	end
+	-- Nur reagieren, wenn es wirklich stört: ist die Ideallinie frei, bleibt er drauf
+	if linie and linie.v >= vWunsch - 0.5 and not linie.person and beste.v <= linie.v + 3 then beste = linie end
+	if math.abs(beste.d) > 3 and math.abs(planer.d) <= 3 then planer.ausgewichen += 1 end
+	planer.d, planer.vErlaubt, planer.grund, planer.Lt, planer.m0 = beste.d, beste.v, beste.grund, beste.Lt, m0
+	planer.sH, planer.sAb = beste.sH, sAuto
+	planer.blockiert = beste.statisch and beste.v < 4 and beste.pos or nil
+	planer.allesZu = alleFest and beste.statisch and beste.pos or nil
+end
+
+-- ============================== REGELUNG ==============================
+local function naechsterPunkt(punkte, ab, p, fenster)
+	local besteDist, bester, idx = math.huge, punkte[ab], ab
+	for i = fenster and 1 or ab, fenster and #punkte - 1 or math.min(ab + 12, #punkte - 1) do
+		local q = projiziere(punkte[i], punkte[i + 1], p)
+		local d = flach(q - p).Magnitude
+		if d < besteDist then besteDist, bester, idx = d, q, i end
+	end
+	return idx, bester, besteDist
+end
+
+local function fahre(dt)
+	local t0 = os.clock()
+	local sitz = aktuellerSitz()
+	if not sitz or sitz ~= profil.sitz then stop("Ausgestiegen – Autopilot aus") return end
+	if steuerung and not karteOffen then -- Gamepad-Stick verschiebt sonst die Karte und stoppt
+		local ok, mv = pcall(function() return steuerung:GetMoveVector() end)
+		if ok and typeof(mv) == "Vector3" and mv.Magnitude > 0.5 then stop("Manuell übernommen") return end
+	end
+
+	local m = CONFIG.MODI[modusNr]
+	local cf = sitz.CFrame
+	local pos = cf.Position
+	local vor = einheit(flach(cf.LookVector))
+	local rechts = Vector3.new(-vor.Z, 0, vor.X)
+	local vel = sitz.AssemblyLinearVelocity
+	local tempo = vel:Dot(vor)
+	local omega = sitz.AssemblyAngularVelocity.Y -- + = Linkskurve
+	local jetzt = t0
+
+	-- 1) MESSEN und LERNEN
+	local roh = (tempo - mess.vPrev) / math.max(dt, 1e-3)
+	mess.aGlatt += (roh - mess.aGlatt) * math.min(dt * 12, 1)
+	mess.vPrev = tempo
+	local kappaM = math.abs(tempo) > 3 and (-omega / tempo) or nil -- + = Rechtskurve
+	local beta = math.abs(tempo) > 3 and math.atan2(vel:Dot(rechts), math.abs(tempo)) or 0
+	mess.schlupf = math.deg(beta)
+	-- 3D: Steigung kommt aus der Neigung des Autos. Die Schwerkraft wird herausgerechnet, damit er bergauf/bergab
+	-- nicht falsch lernt (bergauf wirkt der Motor sonst schwach, bergab die Bremse).
+	local g = workspace.Gravity
+	local neigung = cf.LookVector.Y -- > 0 = bergauf
+	local vorne = cf * profil.vorneLokal
+	local unten = wirf(vorne + Vector3.new(0, 2, 0), Vector3.new(0, -30, 0), nil, bodenParams)
+	local bodenY = unten and unten.Position.Y or (vorne.Y - 30)
+	local hoehe = vorne.Y - bodenY
+	local amBoden = hoehe < profil.vorneHoehe + 2.5
+	local eben = amBoden and math.abs(neigung) < 0.08 and math.abs(cf.RightVector.Y) < 0.08
+	if amBoden then
+		lerne(tempo, mess.aGlatt + g * neigung, kappaM, beta, math.abs(tempo * omega), eben)
+	end
+	local b = bin(tempo)
+	local gain = kal.lenkGain[b]
+	local bremsEff = math.min(m.bremsBeschl, kal.brems[b] * m.reserve)
+	local querEff = math.min(m.querBeschl, kal.grip * m.reserve)
+
+	if cf.UpVector.Y < 0.3 then umgekipptSeit += dt else umgekipptSeit = 0 end
+	if umgekipptSeit > 1.5 then stop("Auto liegt auf der Seite – Autopilot aus") return end
+
+	if not route then
+		sitzSetzen(sitz, tempo > 1 and -0.5 or 0, 0)
+		zeile1.Text = "Autopilot · " .. m.name
+		zeile2.Text = "Route wird berechnet …"
+		return
+	end
+	local punkte, S = route.punkte, route.S
+	if not amBoden and math.abs(tempo) > 5 then -- Sprung/Kuppe: nicht lenken, kein Gas (sonst dreht er durch beim Landen)
+		sitzSetzen(sitz, 0, lenkenAlt * 0.5)
+		zeile2.Text = "In der Luft …"
+		return
+	end
+
+	-- 2) WO BIN ICH – und wo bin ich gleich? (Reaktionszeit des Autos vorausrechnen)
+	if route.neu then
+		route.neu = false
+		segIdx = naechsterPunkt(punkte, 1, pos, true)
+		zeichneRoute()
+		entferneAlteRoutenpunkte()
+	end
+	local neuerIdx, besterPunkt, besteDist = naechsterPunkt(punkte, segIdx, pos)
+	if neuerIdx ~= segIdx then
+		segIdx = neuerIdx
+		entferneAlteRoutenpunkte()
+	end
+	local sAuto = S[segIdx] + flach(besterPunkt - punkte[segIdx]).Magnitude
+	local _, nAuto = linienPunkt(route, segIdx, sAuto)
+	local d0 = flach(pos - besterPunkt):Dot(nAuto)
+	local tangente = OBEN:Cross(nAuto)
+	local m0 = math.clamp(vor:Dot(nAuto) / math.max(vor:Dot(tangente), 0.3), -1, 1) * (tempo >= 0 and 1 or -1) -- Schräglage zur Linie
+	-- wie genau folgt er gerade seiner geplanten Linie? (daraus wird der Sicherheitsabstand)
+	if planer.alt and tempo > 5 and math.abs(planer.alt.d - planer.d) < 0.1 and math.abs(planer.alt.Lt - planer.Lt) < 0.1 and planer.alt.sH == planer.sH then
+		local soll = pfad(planer.alt.d0, planer.alt.m0, planer.alt.d, planer.alt.Lt, planer.alt.sH, math.max(0, sAuto - planer.alt.s))
+		planer.praez += (math.min(2, math.abs(d0 - soll)) - planer.praez) * math.min(1, dt * 1.5)
+	end
+	if os.clock() - planer.altZeit > 0.25 then
+		planer.alt, planer.altZeit = { d0 = d0, m0 = m0, d = planer.d, Lt = planer.Lt, sH = planer.sH, s = sAuto }, os.clock()
+	end
+
+	local tau = dt + CONFIG.LATENZ
+	local posP = pos + flach(vel) * tau
+	local vorP = CFrame.Angles(0, omega * tau, 0):VectorToWorldSpace(vor)
+	local rechtsP = Vector3.new(-vorP.Z, 0, vorP.X)
+	local idxP, punktP = naechsterPunkt(punkte, segIdx, posP)
+	local sP = S[idxP] + flach(punktP - punkte[idxP]).Magnitude
+	local _, nP = linienPunkt(route, idxP, sP)
+	local d0P = flach(posP - punktP):Dot(nP)
+	mess.querFehler = d0 - planer.d
+
+	while naechsterStopp < #stopps and flach(stopps[naechsterStopp] - pos).Magnitude < CONFIG.ZWISCHENSTOPP_RADIUS do
+		naechsterStopp += 1
+		zeichneStopps()
+	end
+	if naechsterStopp == #stopps and flach(stopps[#stopps] - pos).Magnitude < CONFIG.ZIEL_RADIUS then
+		stop("Ziel erreicht", true) return
+	end
+	if segIdx == #punkte - 1 and flach(punkte[#punkte] - pos).Magnitude < CONFIG.ZIEL_RADIUS and math.abs(tempo) < 1 then
+		stop("Ziel erreicht (so nah wie möglich)", true) return
+	end
+	if besteDist > CONFIG.NEUBERECHNEN_ABWEICHUNG and jetzt - letzteBerechnung > 3 then berechneRoute() end
+
+	local vMax = profil.maxTempo * m.tempo
+	local vZiel, grund = vMax, "Freie Fahrt"
+	local function begrenze(v, warum)
+		if v < vZiel then vZiel, grund = v, warum end
+	end
+
+	-- 3) TEMPOPROFIL der Linie: so schnell, wie Haftung und Bremsweg erlauben (Reaktionszeit abgezogen)
+	--    3D: Kuppe = weniger Bodendruck (weniger Grip, Abheben), Senke = mehr; Querneigung hilft oder schadet in
+	--    der Kurve; bergab bremst es schlechter, bergauf besser. Rückwärts gerechnet mit Reibungskreis:
+	--    in der Kurve bleibt weniger Bremskraft übrig -> er bremst vorher gerade und rollt bremsend hinein.
+	local vorlauf = math.max(tempo, 0) * tau
+	local idx, vb, warumT = {}, {}, {}
+	for i = segIdx + 1, #punkte do
+		if S[i] - sAuto > CONFIG.PLANUNG_DISTANZ then break end
+		local k, kv = route.kappa[i], route.kv[i]
+		local q = route.quer[i] * route.richtung[i]   -- > 0: Kurve ist nach innen geneigt (Steilkurve)
+		local vPunkt, warum = vMax, "Kurve voraus"
+		if k > 1e-4 then
+			local nenner = k - querEff * kv / g
+			local zaehler = querEff * math.sqrt(math.max(0, 1 - q * q)) + g * q
+			if nenner > 1e-6 then vPunkt = math.min(vPunkt, math.sqrt(math.max(zaehler, 1) / nenner)) end
+		end
+		if kv < -1e-4 then
+			local vK = math.sqrt((1 - m.kuppenLast) * g / -kv)
+			if vK < vPunkt then vPunkt, warum = vK, "Kuppe voraus" end
+		end
+		if route.limits[i] and route.limits[i] < vPunkt then vPunkt, warum = route.limits[i], "Tempolimit voraus" end
+		if i == #punkte then vPunkt, warum = 0, "Ziel voraus" end
+		table.insert(idx, i)
+		table.insert(vb, vPunkt)
+		table.insert(warumT, warum)
+	end
+	local function bremsAn(i, v)
+		local last = math.clamp(1 + v * v * route.kv[i] / g, 0.2, 1.5)
+		local lat = v * v * route.kappa[i]
+		local rest = math.sqrt(math.max(0.05, 1 - (lat / querEff) ^ 2))
+		return math.max(2, bremsEff * last * rest + g * route.steig[i])
+	end
+	for q = #vb - 1, 1, -1 do
+		local i, j = idx[q], idx[q + 1]
+		local c = math.sqrt(vb[q + 1] ^ 2 + 2 * bremsAn(j, vb[q + 1]) * (S[j] - S[i]))
+		if c < vb[q] then vb[q], warumT[q] = c, warumT[q + 1] end
+	end
+	if #vb > 0 then
+		local d = S[idx[1]] - sAuto
+		begrenze(math.sqrt(vb[1] ^ 2 + 2 * bremsAn(idx[1], vb[1]) * math.max(0, d - vorlauf)), warumT[1])
+	end
+	if route.limits[segIdx] then begrenze(route.limits[segIdx], "Tempolimit") end
+	local restStrecke = S[#punkte] - sAuto
+	local i0 = math.min(segIdx + 1, #punkte)
+	if d0 < route.minOff[i0] - 3 or d0 > route.maxOff[i0] + 3 then begrenze(vMax * 0.5, "Zurück zur Route") end
+
+	for _, zone in ipairs(CollectionService:GetTagged(CONFIG.TEMPOZONE_TAG)) do
+		local lim = zone:IsA("BasePart") and zone:GetAttribute("Tempo")
+		if type(lim) == "number" then
+			local rel = zone.CFrame:PointToObjectSpace(pos)
+			local h = zone.Size / 2
+			if math.abs(rel.X) <= h.X and math.abs(rel.Y) <= h.Y + 10 and math.abs(rel.Z) <= h.Z then
+				begrenze(lim, "Tempozone")
+			end
+		end
+	end
+
+	local fahrtCF = CFrame.lookAt(vorne, vorne + vor)
+	if m.ampeln then
+		for _, ampel in ipairs(CollectionService:GetTagged(CONFIG.AMPEL_TAG)) do
+			if ampel:IsA("BasePart") and ampel:GetAttribute("Rot") == true and ampel.CFrame.LookVector:Dot(vor) < -0.3 then
+				local rel = fahrtCF:PointToObjectSpace(ampel.Position)
+				local abstand = -rel.Z - vorlauf
+				local spur = ampel:GetAttribute("Breite") or 14
+				if abstand > -1 - vorlauf and abstand < 150 and math.abs(rel.X) < spur then
+					local anhalteweg = tempo * tempo / (2 * bremsEff * 1.6)
+					if abstand > anhalteweg * 0.7 or tempo < 3 then
+						begrenze(math.sqrt(2 * bremsEff * math.max(0, abstand - 2)), "Rote Ampel")
+					end
+				end
+			end
+		end
+	end
+
+	for _, abstand in ipairs({ 8, 20, 40 }) do
+		if abstand > tempo * tempo / (2 * bremsEff) + 25 then break end
+		local p = linienPunkt(route, segIdx, sAuto + abstand)
+		local r = wirf(p + Vector3.new(0, 8, 0), Vector3.new(0, -40, 0), nil, bodenParams)
+		if not r or r.Material == Enum.Material.Water then
+			begrenze(math.sqrt(2 * bremsEff * math.max(0, abstand - 7 - vorlauf)), "Abgrund/Wasser voraus")
+			break
+		end
+	end
+
+	-- 4) PLANER: welche Linie ist gerade die schnellste, die sicher frei ist?
+	local radius = math.clamp(math.min(profil.breite / 2 - 0.2, hoehe - 0.4), 0.4, 6)
+	local sensorStart = vorne + Vector3.new(0, math.max(0, radius + 0.4 - hoehe), 0)
+	if jetzt >= planer.naechste then
+		plane(route, segIdx, sAuto, d0, m0, sensorStart, sensorStart.Y - bodenY, radius + m.sicherheit,
+			tempo, vZiel, m, math.max(2, bremsEff + g * neigung), querEff)
+		planer.naechste = jetzt + CONFIG.PLAN_TAKT
+	end
+	begrenze(planer.vErlaubt, planer.grund or "Hindernis")
+	if math.abs(planer.d) > 3 and grund == "Freie Fahrt" then grund = "Weiche aus" end
+	-- Straße dicht (festes Hindernis, kein Vorbeikommen)? -> diese Stelle sperren und außen herum fahren
+	if planer.blockiert then planer.dichtSeit += dt else planer.dichtSeit = 0 end
+	-- Rennen: sieht er schon von weitem, dass jede Linie zu ist, biegt er sofort anders ab (nicht hinfahren und wenden)
+	local frueh = m.rennlinie and planer.allesZu and jetzt - letzteBerechnung > 1
+	if frueh or (planer.dichtSeit > 1.5 and jetzt - letzteBerechnung > 3) then
+		planer.dichtSeit = 0
+		table.insert(sperren, { pos = planer.blockiert or planer.allesZu, bis = jetzt + CONFIG.SPERR_ZEIT })
+		berechneRoute()
+	end
+
+	-- 5) LENKEN: Zielpunkt auf der gewählten Linie, Soll-Krümmung (Pure Pursuit an der vorhergesagten
+	--    Position) -> gelernte Lenkkennlinie -> gemessene Krümmung zurückführen (gegen Unter-/Übersteuern)
+	local voraus = math.clamp(CONFIG.VORAUSSCHAU_MIN + math.abs(tempo) * CONFIG.VORAUSSCHAU_FAKTOR,
+		CONFIG.VORAUSSCHAU_MIN, CONFIG.VORAUSSCHAU_MAX)
+	local zp, zn = linienPunkt(route, idxP, sP + voraus)
+	local zielPunkt = zp + zn * pfad(d0P, m0, planer.d, planer.Lt, planer.sH, voraus)
+
+	local rel = flach(zielPunkt - posP)
+	local x, z = rel:Dot(rechtsP), rel:Dot(vorP)
+	local alpha = math.atan2(x, z) -- + = Ziel rechts
+	local kappaSoll
+	if math.abs(alpha) > math.rad(100) then
+		kappaSoll = (alpha > 0 and 1 or -1) * gain
+		begrenze(math.min(vMax * 0.3, 12), "Wende")
+		-- Wendebogen zu (Poller, Wand)? Fast im Stand: Dreipunktwende – zurück mit Gegenlenken, wenn hinten frei
+		if math.abs(tempo) < 6 and jetzt >= befreien.bis then
+			local seite = alpha >= 0 and 1 or -1
+			local bug = cf.Position + vor * (profil.laenge / 2)
+			if hindernisStrahl(bug, (vor + rechtsP * seite * 0.8).Unit, 10, radius) then
+				local zurueck = not hindernisStrahl(cf * profil.heckLokal, (-vor + rechtsP * seite * 0.8).Unit, 10, radius)
+				befreien.bis = jetzt + (zurueck and 1.1 or 0.6)
+				befreien.gas = zurueck and -0.7 or 0.4
+				befreien.lenken = zurueck and -seite or seite
+			end
+		end
+	else
+		kappaSoll = 2 * math.sin(alpha) / math.max(math.sqrt(x * x + z * z), 1)
+	end
+	kappaSoll = math.clamp(kappaSoll, -gain, gain)
+	if math.abs(kappaSoll) > 1e-4 then begrenze(math.sqrt(querEff / math.abs(kappaSoll)), "Kurve (Haftgrenze)") end
+
+	local lenken = kappaSoll
+	if kappaM and tempo > 3 then
+		local fehlerK = kappaSoll - kappaM
+		mess.kappaI = math.clamp(mess.kappaI * (1 - dt * 0.5) + fehlerK * dt, -0.2 * gain, 0.2 * gain)
+		lenken += CONFIG.LENK_KP * fehlerK + CONFIG.LENK_KI * mess.kappaI
+	else
+		mess.kappaI *= math.max(0, 1 - dt * 2)
+	end
+	lenken = math.clamp(lenken / gain, -1, 1)
+	lenken = lenkenAlt + (lenken - lenkenAlt) * math.min(1, dt / CONFIG.LENK_GLAETTUNG)
+	lenkenAlt = lenken
+
+	-- 6) GAS/BREMSE: Vorsteuerung aus gelernter Beschleunigung/Bremskraft + PI-Feinregelung
+	local fehler = vZiel - tempo
+	local aSoll = math.clamp(fehler / CONFIG.TEMPO_ZEITKONSTANTE, -bremsEff * 1.5 - g * neigung, kal.beschl[b] - g * neigung)
+	local aMotor = aSoll + g * neigung -- bergauf braucht es mehr Gas, bergab weniger (oder Bremse)
+	local vorsteuer = aMotor >= 0 and aMotor / math.max(kal.beschl[b], 1) or aMotor / math.max(kal.brems[b], 1)
+	local gas = vorsteuer + CONFIG.GAS_KP * fehler + CONFIG.GAS_KI * integral
+	if gas > -1 and gas < 1 then integral = math.clamp(integral + fehler * dt, -20, 20) end -- Anti-Windup
+	if vZiel < 0.5 then integral = math.min(integral, 0) end
+	gas = math.clamp(gas, -1, 1)
+	if gas < 0 and tempo < 0.5 then gas = 0 end -- bremsen, nicht rückwärts
+
+	-- 7) FESTGEFAHREN? Zurücksetzen/Rangieren, dann neue Route
+	if jetzt < befreien.bis then
+		gas, lenken, grund = befreien.gas, befreien.lenken, "Befreie mich"
+		-- schon zu schnell und etwas in Fahrtrichtung? abbrechen und bremsen
+		if math.abs(tempo) > 3 then
+			local richtung = tempo > 0 and vor or -vor
+			local start = tempo > 0 and cf.Position + vor * (profil.laenge / 2) or cf * profil.heckLokal
+			if hindernisStrahl(start, richtung, tempo * tempo / (2 * math.max(bremsEff, 1)) + 2, radius) then
+				gas, befreien.bis = tempo > 0 and -1 or 1, 0
+			end
+		end
+	else
+		if befreien.danachNeu then
+			befreien.danachNeu = false
+			berechneRoute()
+		end
+		if (vZiel > 3 or grund == "Hindernis") and math.abs(tempo) < 1 then stehtSeit += dt else stehtSeit = 0 end
+		if stehtSeit > 2.5 then
+			stehtSeit = 0
+			if jetzt - befreien.letzte > 15 then befreien.anzahl = 0 end
+			befreien.anzahl += 1
+			befreien.letzte = jetzt
+			if befreien.anzahl > 4 then stop("Komme nicht weiter – Autopilot aus") return end
+			local hintenFrei = not hindernisStrahl(cf * profil.heckLokal, -vor, 8, radius)
+			local seite = alpha >= 0 and 1 or -1
+			befreien.gas = hintenFrei and -1 or 1
+			befreien.lenken = hintenFrei and -seite or seite
+			befreien.bis = jetzt + 1 + 0.4 * befreien.anzahl
+			befreien.danachNeu = true
+		end
+	end
+
+	sitzSetzen(sitz, gas, lenken)
+	mess.lenkenPrev2, mess.lenkenPrev, mess.gasPrev = mess.lenkenPrev, lenken, gas
+
+	-- Anzeige
+	tempoGlatt += (math.abs(tempo) - tempoGlatt) * math.min(dt * 2, 1)
+	local eta = restStrecke / math.max(tempoGlatt, 5)
+	zeile1.Text = ("Autopilot · %s · %d km/h"):format(m.name, math.floor(math.abs(tempo) * 1.008 + 0.5))
+	zeile2.Text = ("%s · %d Studs · ~%d:%02d · %s"):format(grund, math.floor(restStrecke),
+		math.floor(eta / 60), math.floor(eta % 60), route.art)
+	mess.takt = (os.clock() - t0) * 1000
+	debugKugel(1, zielPunkt + Vector3.new(0, 3, 0), Color3.fromRGB(255, 220, 0))
+	debugKugel(2, posP + Vector3.new(0, 3, 0), Color3.fromRGB(255, 0, 200))
+	if debugAn then
+		debugText.Text = ("Lenk-Kennlinie %.4f (%d Proben) · Krümmung soll %.4f / ist %.4f · Schlupf %.1f°\n"
+			.. "Beschl %.0f · Bremse %.0f · Grip %.0f Studs/s² · Gas %.2f · Lenkung %.2f\n"
+			.. "Linie: Versatz %.1f → Ziel %.1f (Korridor %.1f bis %.1f) · Rechenzeit %.2f ms")
+			:format(gain, kal.proben, kappaSoll, kappaM or 0, mess.schlupf, kal.beschl[b], kal.brems[b], kal.grip,
+				gas, lenken, d0, planer.d, route.minOff[i0], route.maxOff[i0], mess.takt)
+	end
+end
+
+-- ============================== KARTE ==============================
+local vorherigerKameraTyp
+
+local function karteOeffnen()
+	local sitz = aktuellerSitz()
+	if not sitz or karteOffen then return end
+	karteOffen = true
+	karte.mitte = sitz.Position
+	vorherigerKameraTyp = kamera().CameraType
+	kamera().CameraType = Enum.CameraType.Scriptable
+	panel.Visible = true
+	fadenkreuz.Visible = UIS.GamepadEnabled
+	hinweis.Text = #stopps > 0 and "Ziel neu antippen oder losfahren." or "Tippe auf dein Ziel. Ziehen = verschieben, Mausrad/2 Finger = Zoom"
+	zeigeModus()
+	highlight = Instance.new("Highlight")
+	highlight.Adornee = autoModell(sitz)
+	highlight.FillColor = BLAU
+	highlight.FillTransparency = 0.2
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = markerOrdner
+end
+
+local function karteSchliessen()
+	if not karteOffen then return end
+	karteOffen = false
+	panel.Visible = false
+	fadenkreuz.Visible = false
+	karte.druck = nil
+	kamera().CameraType = vorherigerKameraTyp or Enum.CameraType.Custom
+	if highlight then
+		highlight:Destroy()
+		highlight = nil
+	end
+end
+
+local function verschiebe(dx, dy)
+	local cam = kamera()
+	local proPixel = 2 * karte.zoom * math.tan(math.rad(cam.FieldOfView) / 2) / cam.ViewportSize.Y
+	karte.mitte += (-KARTE_RECHTS * dx + KARTE_HOCH * dy) * proPixel
+end
+
+local function aktualisiereKarte(dt)
+	karte.mitte += (KARTE_RECHTS * karte.stick.X + KARTE_HOCH * karte.stick.Y) * karte.zoom * dt
+	if karte.zoomRein then karte.zoom *= (1 - dt) end
+	if karte.zoomRaus then karte.zoom *= (1 + dt) end
+	karte.zoom = math.clamp(karte.zoom, 60, 3000)
+	kamera().CFrame = CFrame.lookAt(karte.mitte + OBEN * karte.zoom, karte.mitte, KARTE_HOCH)
+end
+
+local function waehleZiel(strahl)
+	local liste = { markerOrdner }
+	if player.Character then table.insert(liste, player.Character) end
+	local sitz = aktuellerSitz()
+	if sitz then table.insert(liste, autoModell(sitz)) end
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Exclude
+	p.FilterDescendantsInstances = liste
+	local r = workspace:Raycast(strahl.Origin, strahl.Direction * 10000, p)
+	if not r then return end
+	local mehr = mehrfach or UIS:IsKeyDown(Enum.KeyCode.LeftShift) or UIS:IsKeyDown(Enum.KeyCode.RightShift)
+	if not mehr then
+		stopps, naechsterStopp = { r.Position }, 1
+	elseif #stopps - naechsterStopp + 1 < CONFIG.MAX_STOPPS then
+		table.insert(stopps, r.Position)
+	else
+		hinweis.Text = "Maximal " .. CONFIG.MAX_STOPPS .. " Stopps."
+		return
+	end
+	local offen = #stopps - naechsterStopp + 1
+	hinweis.Text = (offen == 1 and "Ziel gesetzt." or (offen .. " Stopps gesetzt.")) .. " Modus wählen und losfahren."
+	zeichneStopps()
+end
+
+local function setzeModus(n)
+	local alt = CONFIG.MODI[modusNr]
+	modusNr = (n - 1) % #CONFIG.MODI + 1
+	if aktiv and alt.rennlinie ~= CONFIG.MODI[modusNr].rennlinie then berechneRoute() end
+	integral = 0
+	zeigeModus()
+	zeichneStopps()
+end
+
+local function losfahren()
+	local sitz = aktuellerSitz()
+	if not sitz then return end
+	if naechsterStopp > #stopps then
+		hinweis.Text = "Erst ein Ziel antippen!"
+		return
+	end
+	profil = erstelleProfil(sitz)
+	setzeAusschluss({ profil.auto, markerOrdner, player.Character })
+	karteSchliessen()
+	aktiv = true
+	route, segIdx = nil, 1
+	integral, lenkenAlt, stehtSeit, umgekipptSeit = 0, 0, 0, 0
+	befreien.bis, befreien.anzahl, befreien.danachNeu = 0, 0, false
+	kal = neueKalibrierung()
+	mess.vPrev, mess.aGlatt, mess.kappaI = profil.sitz.AssemblyLinearVelocity:Dot(profil.sitz.CFrame.LookVector), 0, 0
+	mess.lenkenPrev, mess.lenkenPrev2, mess.gasPrev = 0, 0, 0
+	planer.d, planer.naechste, planer.vErlaubt, planer.grund = 0, 0, math.huge, nil
+	status.Visible = true
+	berechneRoute()
+end
+
+-- ============================== HAUPTSCHLEIFE ==============================
+-- Karte im Bildtakt
+RunService:BindToRenderStep("AutopilotKarte", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local sitz = aktuellerSitz()
+	karteKnopf.Visible = sitz ~= nil and not karteOffen
+	if karteOffen then
+		if sitz then aktualisiereKarte(dt) else karteSchliessen() end
+	end
+end)
+
+-- Regelung direkt vor jedem Physikschritt: kürzeste Reaktionszeit, und nach dem
+-- Standard-Fahrskript (das im Bildtakt schreibt), damit unsere Werte gelten
+local okSignal, physikSignal = pcall(function() return RunService.PreSimulation end)
+if not okSignal or not physikSignal then physikSignal = RunService.Stepped end
+physikSignal:Connect(function(a, b)
+	if not aktiv then return end
+	local dt = math.clamp(b or a, 1 / 240, 0.1) -- Stepped liefert (Zeit, dt), PreSimulation nur dt
+	local ok, fehler = pcall(fahre, dt)
+	if not ok then
+		warn("[Autopilot] " .. tostring(fehler))
+		stop("Fehler – Autopilot aus")
+	end
+end)
+
+-- ============================== EINGABEN ==============================
+local MANUELL = {
+	[Enum.KeyCode.W] = true, [Enum.KeyCode.A] = true, [Enum.KeyCode.S] = true, [Enum.KeyCode.D] = true,
+	[Enum.KeyCode.Up] = true, [Enum.KeyCode.Down] = true, [Enum.KeyCode.Left] = true, [Enum.KeyCode.Right] = true,
+	[Enum.KeyCode.ButtonR2] = true, [Enum.KeyCode.ButtonL2] = true,
+}
+local MODUS_TASTEN = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3 }
+
+local function gleicherDruck(input)
+	local d = karte.druck
+	if not d then return false end
+	if d.UserInputType == Enum.UserInputType.Touch then return input == d end
+	return input.UserInputType == d.UserInputType
+end
+
+UIS.InputBegan:Connect(function(input, verarbeitet)
+	local taste = input.KeyCode
+	if verarbeitet then return end
+	if taste == CONFIG.KARTEN_TASTE or taste == Enum.KeyCode.ButtonY then
+		if karteOffen then karteSchliessen() else karteOeffnen() end
+		return
+	end
+	if MODUS_TASTEN[taste] then setzeModus(MODUS_TASTEN[taste]) return end
+	if taste == CONFIG.DEBUG_TASTE then
+		debugAn = not debugAn
+		debugRahmen.Visible = debugAn
+		for _, k in pairs(debugTeile) do k.Transparency = debugAn and 0 or 1 end
+		return
+	end
+
+	if karteOffen then
+		local typ = input.UserInputType
+		if typ == Enum.UserInputType.MouseButton1 or typ == Enum.UserInputType.Touch then
+			if typ == Enum.UserInputType.Touch and karte.druck then
+				karte.bewegt = true -- zweiter Finger = Zoom, kein Ziel
+				return
+			end
+			karte.druck = input
+			karte.start = Vector2.new(input.Position.X, input.Position.Y)
+			karte.letzte = karte.start
+			karte.bewegt = false
+		elseif taste == Enum.KeyCode.ButtonX then
+			local vp = kamera().ViewportSize
+			waehleZiel(kamera():ViewportPointToRay(vp.X / 2, vp.Y / 2))
+		elseif taste == Enum.KeyCode.ButtonB then
+			karteSchliessen()
+		elseif taste == Enum.KeyCode.DPadUp then
+			losfahren()
+		elseif taste == Enum.KeyCode.DPadLeft then
+			setzeModus(modusNr - 1)
+		elseif taste == Enum.KeyCode.DPadRight then
+			setzeModus(modusNr + 1)
+		elseif taste == Enum.KeyCode.ButtonL1 then
+			karte.zoomRaus = true
+		elseif taste == Enum.KeyCode.ButtonR1 then
+			karte.zoomRein = true
+		end
+	elseif aktiv and MANUELL[taste] then
+		stop("Manuell übernommen")
+	end
+end)
+
+UIS.InputChanged:Connect(function(input)
+	if not karteOffen then return end
+	local typ = input.UserInputType
+	if typ == Enum.UserInputType.MouseWheel then
+		karte.zoom = math.clamp(karte.zoom * (1 - input.Position.Z * 0.12), 60, 3000)
+	elseif (typ == Enum.UserInputType.MouseMovement and karte.druck
+		and karte.druck.UserInputType == Enum.UserInputType.MouseButton1)
+		or (typ == Enum.UserInputType.Touch and input == karte.druck) then
+		local pos = Vector2.new(input.Position.X, input.Position.Y)
+		if (pos - karte.start).Magnitude > 8 then karte.bewegt = true end
+		if karte.bewegt then
+			local delta = pos - karte.letzte
+			verschiebe(delta.X, delta.Y)
+		end
+		karte.letzte = pos
+	elseif input.KeyCode == Enum.KeyCode.Thumbstick1 then
+		local s = Vector2.new(input.Position.X, input.Position.Y)
+		karte.stick = s.Magnitude > 0.2 and s or Vector2.zero
+	end
+end)
+
+UIS.InputEnded:Connect(function(input)
+	local taste = input.KeyCode
+	if taste == Enum.KeyCode.ButtonL1 then karte.zoomRaus = false end
+	if taste == Enum.KeyCode.ButtonR1 then karte.zoomRein = false end
+	if taste == Enum.KeyCode.Thumbstick1 then karte.stick = Vector2.zero end
+	if karteOffen and gleicherDruck(input) then
+		if not karte.bewegt then
+			waehleZiel(kamera():ScreenPointToRay(karte.start.X, karte.start.Y))
+		end
+		karte.druck = nil
+	end
+end)
+
+UIS.TouchPinch:Connect(function(_, skala, _, zustand)
+	if not karteOffen then return end
+	karte.bewegt = true
+	if zustand == Enum.UserInputState.Begin then karte.pinchStart = karte.zoom end
+	karte.zoom = math.clamp(karte.pinchStart / math.max(skala, 0.05), 60, 3000)
+end)
+
+karteKnopf.Activated:Connect(karteOeffnen)
+zuKnopf.Activated:Connect(karteSchliessen)
+losKnopf.Activated:Connect(losfahren)
+stopKnopf.Activated:Connect(function() stop("Autopilot aus") end)
+for i, b in ipairs(modusKnoepfe) do
+	b.Activated:Connect(function() setzeModus(i) end)
+end
+mehrfachKnopf.Activated:Connect(function()
+	mehrfach = not mehrfach
+	mehrfachKnopf.Text = mehrfach and "Mehrere: An" or "Mehrere: Aus"
+	mehrfachKnopf.BackgroundColor3 = mehrfach and BLAU or GRAU
+end)
+leerenKnopf.Activated:Connect(function()
+	stopps, naechsterStopp = {}, 1
+	zeichneStopps()
+	hinweis.Text = "Ziele gelöscht. Tippe auf ein neues Ziel."
+end)
+autoKnopf.Activated:Connect(function()
+	local sitz = aktuellerSitz()
+	if sitz then karte.mitte = sitz.Position end
+end)

@@ -1,0 +1,84 @@
+# Autopilot für Roblox (eigene Spiele)
+
+## Einbauen
+| Datei | Wohin in Studio | Typ |
+|---|---|---|
+| AutopilotServer.lua | ServerScriptService | Script |
+| AutopilotClient.lua | StarterPlayer > StarterPlayerScripts | LocalScript |
+| AmpelBeispiel.lua (optional) | ServerScriptService | Script |
+
+Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat.
+
+## Bedienung
+- **M** / Knopf „Karte“ / Gamepad **Y**: Karte von oben
+- Tippen: Ziel setzen. **Shift** oder „Mehrere: An“: Zwischenstopps (bis 8)
+- Ziehen = verschieben, Mausrad / zwei Finger / L1 R1 = Zoom
+- **1 / 2 / 3**: Chill / Normal / Rennen, auch während der Fahrt
+- Selbst lenken oder Gas geben, oder „Stop“: Autopilot aus
+
+## Was er kann
+**Rennmodus**
+- Berechnet eine **Ideallinie** (minimale Krümmung): außen anfahren, innen Scheitelpunkt, außen raus; nutzt die ganze Breite, schneidet Kurven, auch übers Gras, nie über Abgründe/Wasser/Wände
+- **Planer** prüft jeden Physikschritt viele mögliche Linien (seitlich alle 2 Studs, je weich und scharf, dazu „erst geradeaus, dann versetzen“ für Slaloms): Hindernis? kreuzt gleich jemand? wie viel Zeit kostet es? → fährt drumherum und überholt statt zu bremsen; bremst nur, wenn keine Linie frei ist
+- Weicht nur aus, wenn etwas **wirklich** auf seiner Linie liegt: 360°-Scan, aber ist die Ideallinie frei, bleibt er drauf
+- Fährt an der **gemessenen Haftgrenze** und tastet sich weiter ran (lernt sie live)
+- Ignoriert Fußgänger (nur Autos zählen, wie in Jailbreak-artigen Spielen; wieder an mit `personen = true`), achtet auf rote Ampeln (abschaltbar: `ampeln = false`)
+- Nutzt den Gehweg zum Kurvenschneiden, wenn er befahrbar ist (Bordstein unter 2,5 Studs)
+- Hält eine gewählte Seite beim Überholen (kein Hin-und-her), kehrt mit langen, sanften Bögen ohne Tempoverlust auf die Linie zurück
+- Sieht er von weitem, dass jede Linie auf etwas Festes stößt (Straßensperre), biegt er sofort anders ab statt hinzufahren und zu wenden
+- Lernt Bremse und Grip auch aus Teilbremsungen und Kurven mit Gas/Bremse (Reibungskreis): bremst später, fährt Kurven schneller
+
+**Chill/Normal:** bleibt in der Spur, rundet Kurven nur leicht ab, folgt lieber als zu überholen.
+
+**Alle Modi**
+- Route: eigenes Straßennetz (A*) → sonst Roblox-Pathfinding → sonst direkt
+- **Regelt im Physiktakt** (vor jedem Physikschritt, ~16 ms) und rechnet die Reaktionszeit des Autos voraus
+- **Lernt jedes Auto live:** wie stark es auf Lenkung reagiert (je Tempo), echte Beschleunigung, Bremskraft und Grip
+- **Lenkung mit Rückführung:** Soll-Kurve → gelernte Lenkkennlinie → misst die echte Kurve und korrigiert (kein Unter-/Übersteuern)
+- **Gas/Bremse mit Vorsteuerung** aus den gelernten Werten + Feinregelung (kein Zu-früh/Zu-spät-Bremsen)
+- Tempoplanung: bremst **vor** Kurven, Tempolimits und dem Ziel, Kurventempo nach echter Haftung; Bremsen in die Kurve hinein (Reibungskreis)
+- **3D-Gelände:** misst Steigung, Kuppen, Senken und Querneigung unter der Linie. Bergab früher bremsen, bergauf mehr Gas, Steilkurven schneller, auf Kuppen so langsam, dass er nicht abhebt (`kuppenLast`), Rampen zählen nicht als Wand. In der Luft: kein Gas, kein Lenken, nichts lernen
+- **Umleitung:** steht eine Straße dicht (z. B. Unfall, Absperrung), sperrt er sie 30 s und rechnet einen anderen Weg
+- **Vorhersage:** rechnet aus, wo Personen und Autos in den nächsten 3 s sind, und bremst schon bevor jemand vor dem Auto steht
+- Abstandstempomat hinter anderen Autos
+- Weicht stehenden Hindernissen aus; Personen lässt er rollend vorbei (rechnet aus, wie langsam er sein muss, damit sie schon drüben sind, Bremsweg eingerechnet), entgegenkommende Personen behandelt er wie Hindernisse
+- Rote Ampeln, Tempozonen, Abgrund/Wasser voraus
+- Befreit sich aus dem Feststecken (rückwärts oder rangieren), rechnet neu, gibt nach 5 Versuchen auf; Wenden mit Dreipunktwende, wenn der Bogen zu ist
+- Erkennt Umkippen, Aussteigen, manuelles Eingreifen
+- Anzeige: Modus, km/h, Grund (z. B. „Rote Ampel“), Reststrecke, Ankunftszeit
+
+## Optional: besser fahren auf deiner Map
+**Straßen** (empfohlen; Ordner-Attribut `StrassenBreite` = wie breit die Straße ist, dann schneidet der Rennmodus nur innerhalb der Straße, dann fährt er auf der Spur statt quer übers Gras):
+1. Ordner `AutopilotStrassen` in Workspace
+2. Unsichtbare, verankerte Parts (CanCollide aus) als Punkte auf die Straßenmitte, alle 20–40 Studs und an jede Kreuzung
+3. Am Ordner Attribut `AutoVerbinden` = 45 (verbindet Punkte, die näher als 45 sind) und `SpurVersatz` = 5 (fährt rechts)
+4. Optional pro Punkt Attribut `Tempo` (Studs/s)
+
+**Ampeln:** Part an der Haltelinie, Vorderseite zum Verkehr, Tag `AutopilotAmpel`, Attribut `Gruppe` 1 oder 2 → `AmpelBeispiel.lua` schaltet sie.
+
+**Tempozonen:** Part (unsichtbar, CanCollide aus), Tag `AutopilotTempo`, Attribut `Tempo`.
+
+**Sperrzonen fürs Pathfinding:** PathfindingModifier mit Label `AutopilotVermeiden`.
+
+**Gelände:** Straßen dürfen steigen, fallen und schräg sein. Die Punkte im Ordner `AutopilotStrassen` einfach auf die Fahrbahn legen; die Höhe misst er selbst per Strahl nach unten.
+
+**Pro Auto (Attribute am Modell oder Sitz):** `AutopilotMaxTempo`, `AutopilotRadstand`, `AutopilotLenkwinkel` (Grad).
+
+**Eigenes Fahrskript:** Liest es nicht `VehicleSeat.ThrottleFloat/SteerFloat`, dann lies die Sitz-Attribute `AutopilotGas`, `AutopilotLenkung`, `AutopilotAktiv`.
+
+## Feintuning
+**K** zeigt die Messwerte live (Lenkkennlinie, Grip, Abweichung von der Route, Rechenzeit) und markiert Lenkziel (gelb) und vorhergesagte Position (pink).
+Die ersten 20–30 Sekunden fährt er vorsichtiger, bis er das Auto kennt.
+
+Oben in `AutopilotClient.lua` unter `CONFIG`. Typische Fälle:
+- Bremst zu spät → `bremsBeschl` kleiner
+- Fliegt aus Kurven → `querBeschl` kleiner
+- Rennlinie zu wild / schneidet zu viel → `KORRIDOR_MAX` kleiner
+- Überholt zu riskant → im Modus Rennen `sicherheit` größer, `abweichGewicht` größer
+- Ruckelt auf schwachen Geräten → `PLAN_TAKT = 0.05`
+- Pendelt um die Linie → `VORAUSSCHAU_MIN` größer oder `LENK_KP` kleiner
+- Reagiert zu spät → `LATENZ` größer (z. B. 0.1)
+- Hebt auf Kuppen ab → im Modus `kuppenLast` größer
+- Rennmodus quetscht sich zu knapp durch → `sicherheit` größer
+- Umleitung zu früh/zu spät → `SPERR_ZEIT`, `SPERR_RADIUS`
+- Findet keine Route auf engen Straßen → am Server-Script Attribut `AgentRadius` = 4

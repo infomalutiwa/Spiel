@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autopilot Open World</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--karte:#181b21;--linie:#2a2f38;--ink:#f3f4f6;--dim:#a1a8b3;--rot:#e1251b;--cyan:#22d3ee}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif;overflow-x:clip}
+header{padding:18px max(16px,3vw) 12px;display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline}
+h1{margin:0;font-size:clamp(30px,4.2vw,46px);line-height:1.05;font-weight:800}
+header p{margin:0;color:var(--dim);font-size:15px;max-width:70ch}
+main{padding:0 max(16px,3vw) 28px}
+.spiel{position:relative;aspect-ratio:16/10;max-height:80vh;width:100%;border-radius:14px;overflow:hidden;background:#7aa560;box-shadow:0 12px 34px #000a;user-select:none;-webkit-user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+.spiel.d3{background:#a9d8f5}
+.rb{position:absolute;font-family:Montserrat,system-ui,sans-serif;background:rgba(15,15,20,.88);border-radius:14px;color:#fff}
+.rb button{font:700 15px Montserrat,system-ui,sans-serif;color:#fff;background:#1e1e24;border:0;border-radius:10px;min-height:42px;padding:0 12px;cursor:pointer}
+.rb button:hover{filter:brightness(1.25)}
+.rb button:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
+.status{top:10px;left:50%;transform:translateX(-50%);width:min(470px,calc(100% - 20px));display:flex;align-items:center;gap:10px;padding:7px 8px 7px 15px}
+.status div{flex:1;display:grid}
+.status b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status span{font-size:13px;color:#d6d9df;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status button{background:#c0262d;min-width:74px}
+.karteB{right:12px;bottom:12px;padding:0!important;background:transparent}
+.karteB button{min-width:120px;min-height:48px;background:rgba(30,30,36,.92)}
+.panel{left:50%;bottom:12px;transform:translateX(-50%);width:min(560px,calc(100% - 20px));padding:10px 12px 12px;display:grid;gap:8px}
+.panel p{margin:0 4px;font-size:14px;font-weight:600}
+.reihe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.reihe button{font-size:14px;padding:0 6px}
+.debug{left:10px;bottom:10px;padding:8px 10px;max-width:calc(100% - 160px)}
+.debug pre{margin:0;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#dfe6ee}
+[hidden]{display:none!important}
+.unter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:14px}
+@media(max-width:900px){.unter{grid-template-columns:minmax(0,1fr)}}
+section{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:14px 16px}
+h2{margin:0 0 10px;font-size:17px;font-weight:800}
+.tasten{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:14px;margin:0}
+.tasten dt{font-weight:700}
+.tasten dd{margin:0;color:var(--dim)}
+kbd{font:700 12px Montserrat,sans-serif;background:#2a2f38;border-radius:5px;padding:2px 7px}
+.werte{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.werte div{background:#20242b;border-radius:10px;padding:8px 10px;font-size:13px;color:var(--dim)}
+.werte b{display:block;color:var(--ink);font-size:20px;font-variant-numeric:tabular-nums;line-height:1.2}
+.werte .gross{grid-column:span 2}
+.schalter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 10px}
+label{display:flex;align-items:center;gap:9px;min-height:42px;font-size:14px;font-weight:600;cursor:pointer}
+label input{position:absolute;opacity:0}
+label span{width:38px;height:22px;border-radius:11px;background:#3a3f48;position:relative;flex:none}
+label span::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+label input:checked+span{background:var(--rot)}
+label input:checked+span::after{left:19px}
+label input:focus-visible+span{outline:3px solid var(--cyan);outline-offset:2px}
+.klein{font-size:13px;color:var(--dim);margin:10px 0 0}
+@media(prefers-reduced-motion:reduce){label span::after{transition:none}}
+@media(max-width:560px){.reihe button{font-size:12px}.status b{font-size:14px}.debug{max-width:calc(100% - 20px);bottom:70px}}
+</style>
+</head>
+<body>
+<header>
+<h1>Autopilot Open World</h1>
+<p>So sieht das Roblox-Skript im Spiel aus, hier in einer kleinen Beispielstadt. Die KI fährt gerade schon Testfahrten zu Zufallszielen.</p>
+</header>
+<main>
+<div class="spiel" id="spiel">
+<canvas id="cv3" aria-hidden="true"></canvas>
+<canvas id="cv" tabindex="0" aria-label="Stadt mit dem KI-Auto, in 3D oder als Karte"></canvas>
+<div class="rb status" id="status" hidden><div><b id="z1">Autopilot</b><span id="z2"></span></div><button id="stopB">Stop</button></div>
+<div class="rb karteB" id="karteW"><button id="karteB">Karte (M)</button></div>
+<div class="rb panel" id="panel" hidden>
+<p id="hinweis">Tippe auf dein Ziel.</p>
+<div class="reihe">
+<button id="m-chill">1 Chill</button><button id="m-normal">2 Normal</button><button id="m-rennen">3 Rennen</button><button id="los">Losfahren</button>
+</div>
+<div class="reihe">
+<button id="mehrB">Mehrere: Aus</button><button id="leerB">Leeren</button><button id="autoB">Zum Auto</button><button id="zuB">Zurück</button>
+</div>
+</div>
+<div class="rb debug" id="debug" hidden><pre id="dbg"></pre></div>
+</div>
+<div class="unter">
+<section>
+<h2>Bedienung wie im Spiel</h2>
+<dl class="tasten">
+<dt><kbd>M</kbd></dt><dd>Karte auf/zu, Ziel antippen, Losfahren</dd>
+<dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Chill, Normal, Rennen (auch während der Fahrt)</dd>
+<dt><kbd>Shift</kbd></dt><dd>beim Antippen: Zwischenstopps</dd>
+<dt><kbd>W A S D</kbd></dt><dd>selbst fahren, schaltet den Autopiloten aus</dd>
+<dt><kbd>K</kbd></dt><dd>Messwerte der KI</dd>
+<dt><kbd>C</kbd></dt><dd>Kamera: hinter dem Auto oder schräg von oben</dd>
+<dt>Klick</dt><dd>auf der Straße stellt ein Hütchen hin</dd>
+</dl>
+</section>
+<section>
+<h2>Live-Werte</h2>
+<div class="werte">
+<div class="gross">Engster Abstand beim Vorbeifahren<b id="w-eng">–</b></div>
+<div>Berührungen (selbst verursacht)<b id="w-kol">0</b></div>
+<div>Ø Tempo<b id="w-tempo">–</b></div>
+<div>Ausgewichen<b id="w-aus">0</b></div>
+<div>Gebremst<b id="w-brems">0</b></div>
+</div>
+</section>
+<section>
+<h2>Anzeigen und Welt</h2>
+<div class="schalter">
+<label><input type="checkbox" id="o-test" checked><span></span>Testfahrten</label>
+<label><input type="checkbox" id="o-planer" checked><span></span>Planer-Linien</label>
+<label><input type="checkbox" id="o-verkehr" checked><span></span>Verkehr</label>
+<label><input type="checkbox" id="o-leute" checked><span></span>Fußgänger</label>
+<label><input type="checkbox" id="o-zeitlupe"><span></span>Zeitlupe</label>
+<label><input type="checkbox" id="o-debug"><span></span>Messwerte (K)</label>
+</div>
+<p class="klein">Beispielstadt. Gleiche Rechenwege wie im Skript, die Auto-Physik ist vereinfacht. 1 Stud ≈ 28 cm.</p>
+</section>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const clamp=(x,a,b)=>x<a?a:x>b?b:x,glatt=x=>x*x*(3-2*x),hyp=Math.hypot;
+// ================= Welt =================
+const W=1600,H=1100,ROAD=17,LANE=7.5,SIDE=6;
+// echtes Auto – die KI kennt diese Werte nicht, sie lernt sie
+const VMAX=120,ENG=50,BRK=80,GRIP=95,OFFGRIP=.6,MAXST=.55,WB=9,CL=14,CW=7,SERVO=.07,LATENZ=.05,CONE_R=3.2,PED_R=2.3;
+const MODI={
+ chill:{name:'Chill',tempo:.55,quer:30,brems:22,zeitL:1.8,minL:12,renn:false,zeitG:1,abwG:4,abstG:3,wohl:8,sicher:2.5,reserve:.85,kuppe:.6,farbe:'#22a861'},
+ normal:{name:'Normal',tempo:.8,quer:55,brems:40,zeitL:1.2,minL:9,renn:false,zeitG:1,abwG:2.5,abstG:2,wohl:5,sicher:1.2,reserve:.9,kuppe:.45,farbe:'#2f6fe4'},
+ rennen:{name:'Rennen',tempo:1,quer:999,brems:999,zeitL:.35,minL:5,renn:true,zeitG:4,abwG:.5,abstG:0,wohl:0,sicher:.05,reserve:1.03,kuppe:.2,personen:false,farbe:'#e1251b'}};
+// Gelände (Höhe in Studs): Berg im Westen, scharfe Kuppe auf der Hauptstraße, Senke, langer Hang im Osten
+const G=196.2,HUEGEL=[[240,250,34,120,120],[930,420,4,9,70],[600,720,-9,40,40],[1320,240,28,140,140]];
+function hoehe(x,y){let z=0;for(const[cx,cy,a,sx,sy]of HUEGEL){const dx=(x-cx)/sx,dy=(y-cy)/sy;z+=a*Math.exp(-(dx*dx+dy*dy)/2)}return z}
+function gelaende(x,y,hx,hy){const e=1.5,zx1=hoehe(x+e,y),zx0=hoehe(x-e,y),zy1=hoehe(x,y+e),zy0=hoehe(x,y-e),z=hoehe(x,y),gx=(zx1-zx0)/(2*e),gy=(zy1-zy0)/(2*e);
+ const fx=hx,fy=hy,zf=hoehe(x+fx*e,y+fy*e),zb=hoehe(x-fx*e,y-fy*e);return{z,gx,gy,sl:gx*fx+gy*fy,kv:(zf-2*z+zb)/(e*e),seite:-gx*fy+gy*fx}}
+function segD(px,py,ax,ay,bx,by){const dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy||1,t=clamp(((px-ax)*dx+(py-ay)*dy)/l2,0,1);return[hyp(ax+dx*t-px,ay+dy*t-py),t]}
+const XS=[100,420,760,1100,1500],YS=[100,420,720,1000],NODES=[];
+for(const y of YS)for(const x of XS)NODES.push([x,y]);
+for(const p of[[150,330],[250,320],[300,210],[380,160],[1180,790],[1290,820],[1360,900],[1440,940]])NODES.push(p);
+const EDGES=[];for(let r=0;r<4;r++)for(let c=0;c<5;c++){const i=r*5+c;if(c<4)EDGES.push([i,i+1]);if(r<3)EDGES.push([i,i+5])}
+EDGES.push([5,20],[20,21],[21,22],[22,23],[23,1],[13,24],[24,25],[25,26],[26,27],[27,19]);
+const SEGS=EDGES.map(([a,b])=>({a,b,ax:NODES[a][0],ay:NODES[a][1],bx:NODES[b][0],by:NODES[b][1],len:hyp(NODES[b][0]-NODES[a][0],NODES[b][1]-NODES[a][1])}));
+const ADJ=NODES.map(()=>[]);SEGS.forEach((s,i)=>{ADJ[s.a].push([s.b,s.len,i]);ADJ[s.b].push([s.a,s.len,i])});
+function strasse(x,y){let d=1e9,si=0,t=0;for(let i=0;i<SEGS.length;i++){const s=SEGS[i],r=segD(x,y,s.ax,s.ay,s.bx,s.by);if(r[0]<d){d=r[0];si=i;t=r[1]}}return{d,si,t}}
+const aufStrasse=(x,y)=>strasse(x,y).d<=ROAD;
+function rng(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+const zf=rng(11),SEE={x:1215,y:915,rx:78,ry:38},HAEUSER=[],BAEUME=[],PARKS=new Set(['1,1','0,0']);
+const frei=(x,y,m)=>strasse(x,y).d>ROAD+SIDE+m;
+for(let r=0;r<3;r++)for(let c=0;c<4;c++){
+ const x0=XS[c]+ROAD+SIDE+6,x1=XS[c+1]-ROAD-SIDE-6,y0=YS[r]+ROAD+SIDE+6,y1=YS[r+1]-ROAD-SIDE-6;
+ if(PARKS.has(c+','+r)){for(let k=0;k<80;k++){const x=x0+zf()*(x1-x0),y=y0+zf()*(y1-y0);if(frei(x,y,8))BAEUME.push([x,y,8+zf()*8])}continue}
+ const nx=Math.max(1,Math.round((x1-x0)/120)),ny=Math.max(1,Math.round((y1-y0)/110)),bw=(x1-x0)/nx,bh=(y1-y0)/ny;
+ for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){const w=bw*(.6+zf()*.3),h=bh*(.6+zf()*.3),x=x0+i*bw+(bw-w)/2,y=y0+j*bh+(bh-h)/2;
+  const ok=[[x,y],[x+w,y],[x,y+h],[x+w,y+h],[x+w/2,y+h/2],[x+w/2,y],[x+w/2,y+h],[x,y+h/2],[x+w,y+h/2]].every(([a,b])=>frei(a,b,2)&&((a-SEE.x)/SEE.rx)**2+((b-SEE.y)/SEE.ry)**2>1.4);
+  if(ok)HAEUSER.push({x,y,w,h,f:['#c9c2b6','#a9b4c2','#d6b48c','#9aa39a','#b8a1a1','#8f9bb3'][Math.floor(zf()*6)],hoch:4+zf()*10});
+  else for(let k=0;k<3;k++){const tx=x+zf()*w,ty=y+zf()*h;if(frei(tx,ty,6))BAEUME.push([tx,ty,7+zf()*6])}}}
+const GEPARKT=[[0,.4,1],[2,.55,-1],[6,.35,1],[9,.6,1],[11,.5,-1],[14,.3,1],[17,.6,-1],[20,.45,1],[24,.5,1],[27,.4,-1],[29,.55,1],[22,.65,-1],[4,.5,1],[12,.45,1]].map(([ei,t,sd],i)=>{const s=SEGS[ei],dx=(s.bx-s.ax)/s.len,dy=(s.by-s.ay)/s.len,o=(ROAD-2.5)*sd;
+ return{x:s.ax+dx*s.len*t-dy*o,y:s.ay+dy*s.len*t+dx*o,h:Math.atan2(dy,dx),f:['#64748b','#f5f5f5','#b45309','#0f766e','#1f2937','#be123c'][i%6]}});
+
+// ================= Geometrie =================
+function obb(x,y,h,hl,hw){return{x,y,c:Math.cos(h),s:Math.sin(h),hl,hw}}
+function punktOBB(px,py,b){const dx=px-b.x,dy=py-b.y,lx=dx*b.c+dy*b.s,ly=-dx*b.s+dy*b.c;return hyp(Math.max(Math.abs(lx)-b.hl,0),Math.max(Math.abs(ly)-b.hw,0))}
+function ecken(b){const r=[];for(const[sx,sy]of[[1,1],[1,-1],[-1,1],[-1,-1]])r.push([b.x+b.c*b.hl*sx-b.s*b.hw*sy,b.y+b.s*b.hl*sx+b.c*b.hw*sy]);return r}
+function abstandOBB(a,b){if(punktOBB(a.x,a.y,b)===0||punktOBB(b.x,b.y,a)===0)return 0;let m=1e9;for(const[x,y]of ecken(a))m=Math.min(m,punktOBB(x,y,b));for(const[x,y]of ecken(b))m=Math.min(m,punktOBB(x,y,a));return m}
+function kruemmung(px,py){const n=px.length,r=new Float64Array(n),k=new Float64Array(n);for(let i=1;i<n-1;i++){const ax=px[i]-px[i-1],ay=py[i]-py[i-1],bx=px[i+1]-px[i],by=py[i+1]-py[i],cx=px[i+1]-px[i-1],cy=py[i+1]-py[i-1],p=hyp(ax,ay)*hyp(bx,by)*hyp(cx,cy);r[i]=p>1e-9?2*Math.abs(ax*cy-ay*cx)/p:0}for(let i=0;i<n;i++)k[i]=(r[Math.max(i-1,0)]+2*r[i]+r[Math.min(i+1,n-1)])/4;return k}
+function mkLinie(px,py){const n=px.length,nx=new Float64Array(n),ny=new Float64Array(n),s=new Float64Array(n);for(let i=0;i<n;i++){const a=Math.max(i-1,0),b=Math.min(i+1,n-1),tx=px[b]-px[a],ty=py[b]-py[a],l=hyp(tx,ty)||1;nx[i]=-ty/l;ny[i]=tx/l;if(i)s[i]=s[i-1]+hyp(px[i]-px[i-1],py[i]-py[i-1])}return{n,px,py,nx,ny,s,L:s[n-1],k:kruemmung(px,py)}}
+function at(R,s){s=clamp(s,0,R.L);let lo=0,hi=R.n-1;while(hi-lo>1){const m=(lo+hi)>>1;if(R.s[m]<=s)lo=m;else hi=m}const i=lo,j=Math.min(i+1,R.n-1),t=(s-R.s[i])/((R.s[j]-R.s[i])||1);let nx=R.nx[i]+(R.nx[j]-R.nx[i])*t,ny=R.ny[i]+(R.ny[j]-R.ny[i])*t;const l=hyp(nx,ny)||1;return{x:R.px[i]+(R.px[j]-R.px[i])*t,y:R.py[i]+(R.py[j]-R.py[i])*t,nx:nx/l,ny:ny/l,i}}
+function proj(R,x,y,hint,win){let best=1e18,bi=0,bt=0;const a0=hint==null?0:Math.max(0,hint-win),a1=hint==null?R.n-1:Math.min(R.n-1,hint+win);for(let i=a0;i<a1;i++){const dx=R.px[i+1]-R.px[i],dy=R.py[i+1]-R.py[i],l2=dx*dx+dy*dy||1,t=clamp(((x-R.px[i])*dx+(y-R.py[i])*dy)/l2,0,1),qx=R.px[i]+dx*t-x,qy=R.py[i]+dy*t-y,d=qx*qx+qy*qy;if(d<best){best=d;bi=i;bt=t}}return{i:bi,s:R.s[bi]+bt*(R.s[bi+1]-R.s[bi]),d:Math.sqrt(best)}}
+function resample(P,step){const o=[P[0]];let rest=0;for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],len=hyp(b[0]-a[0],b[1]-a[1]);if(len<1e-6)continue;let pos=step-rest;while(pos<len){o.push([a[0]+(b[0]-a[0])*pos/len,a[1]+(b[1]-a[1])*pos/len]);pos+=step}rest=len-(pos-step)}const e=P[P.length-1],l=o[o.length-1];if(o.length>1&&hyp(e[0]-l[0],e[1]-l[1])<step*.4)o[o.length-1]=e;else o.push(e);return o}
+
+// ================= Navigation =================
+function naechsteKante(x,y){const r=strasse(x,y),s=SEGS[r.si];return{si:r.si,a:s.a,b:s.b,px:s.ax+(s.bx-s.ax)*r.t,py:s.ay+(s.by-s.ay)*r.t}}
+// gesperrte Stelle zwischen zwei Punkten auf derselben Straße?
+function sperreZwischen(si,ax,ay,bx,by){const g=gesperrt.get(si);if(!g||g.bis<=zeit)return false;const[d,t]=segD(g.x,g.y,ax,ay,bx,by);return d<ROAD+6&&t>0&&t<1}
+const kanteGesperrt=ei=>{const g=gesperrt.get(ei);return!!g&&g.bis>zeit};
+function abschnitt(ax,ay,ah,bx,by){
+ const ea=naechsteKante(ax,ay),eb=naechsteKante(bx,by),ziel=[eb.px,eb.py];
+ if(ea.si===eb.si&&!sperreZwischen(ea.si,ax,ay,ziel[0],ziel[1])&&(ziel[0]-ax)*Math.cos(ah)+(ziel[1]-ay)*Math.sin(ah)>-5)return[[ax,ay],ziel];
+ const n=NODES.length,dist=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),fertig=new Uint8Array(n);
+ for(const k of[ea.a,ea.b]){const dx=NODES[k][0]-ax,dy=NODES[k][1]-ay,l=hyp(dx,dy)||1;dist[k]=l+((dx*Math.cos(ah)+dy*Math.sin(ah))/l<-.2?300:0)+(sperreZwischen(ea.si,ax,ay,NODES[k][0],NODES[k][1])?5000:0)}
+ for(;;){let u=-1;for(let i=0;i<n;i++)if(!fertig[i]&&(u<0||dist[i]<dist[u]))u=i;if(u<0||dist[u]===Infinity)break;fertig[u]=1;for(const[v,l0,ei]of ADJ[u]){const l=l0+(kanteGesperrt(ei)?5000:0);if(dist[u]+l<dist[v]){dist[v]=dist[u]+l;prev[v]=u}}}
+ let best=eb.a,bd=Infinity;for(const k of[eb.a,eb.b]){const d=dist[k]+hyp(NODES[k][0]-ziel[0],NODES[k][1]-ziel[1])+(sperreZwischen(eb.si,NODES[k][0],NODES[k][1],ziel[0],ziel[1])?5000:0);if(d<bd){bd=d;best=k}}
+ const weg=[];for(let k=best;k>=0;k=prev[k])weg.unshift(NODES[k]);return[[ax,ay],...weg,ziel]}
+
+// ================= Ideallinie: Korridor, Krümmung, Kürze, Zeit =================
+function glaetten(B,lo,hi,kruemm,runden){const n=B.n,o=new Float64Array(n),gx=i=>B.px[i]+B.nx[i]*o[i],gy=i=>B.py[i]+B.ny[i]*o[i];
+ for(let r=0;r<runden;r++)for(let i=1;i<n-1;i++){let zx,zy;if(!kruemm||i<2||i>n-3){zx=(gx(i-1)+gx(i+1))/2;zy=(gy(i-1)+gy(i+1))/2}else{zx=(4*(gx(i-1)+gx(i+1))-gx(i-2)-gx(i+2))/6;zy=(4*(gy(i-1)+gy(i+1))-gy(i-2)-gy(i+2))/6}
+  o[i]=clamp(o[i]+1.6*((zx-gx(i))*B.nx[i]+(zy-gy(i))*B.ny[i]),lo[i],hi[i])}return o}
+// Tempoprofil mit Reibungskreis: in der Kurve bleibt weniger Bremskraft übrig -> bremst früher gerade und rollt bremsend in die Kurve
+function tempoProfil(px,py,k,par,vEnde,v0){const n=px.length,v=new Float64Array(n);for(let i=0;i<n;i++)v[i]=k[i]>1e-5?Math.min(par.vmax,Math.sqrt(par.quer/k[i])):par.vmax;v[n-1]=Math.min(v[n-1],vEnde);
+ for(let i=n-2;i>=0;i--){const ds=hyp(px[i+1]-px[i],py[i+1]-py[i]),lat=v[i+1]*v[i+1]*k[i+1],a=par.brems*Math.sqrt(Math.max(.05,1-(lat/par.quer)**2));v[i]=Math.min(v[i],Math.sqrt(v[i+1]*v[i+1]+2*a*ds))}
+ if(v0!=null){v[0]=Math.min(v[0],Math.max(v0,1));for(let i=1;i<n;i++){const ds=hyp(px[i]-px[i-1],py[i]-py[i-1]),lat=v[i-1]*v[i-1]*k[i-1],a=par.beschl*Math.max(0,1-v[i-1]/VMAX)*Math.sqrt(Math.max(.05,1-(lat/par.quer)**2));v[i]=Math.min(v[i],Math.sqrt(v[i-1]*v[i-1]+2*a*ds))}}
+ return v}
+function zeitFuer(B,o,par){const n=B.n,px=new Float64Array(n),py=new Float64Array(n);for(let i=0;i<n;i++){px[i]=B.px[i]+B.nx[i]*o[i];py[i]=B.py[i]+B.ny[i]*o[i]}const v=tempoProfil(px,py,kruemmung(px,py),par,0,par.v0);let T=0;for(let i=0;i<n-1;i++)T+=hyp(px[i+1]-px[i],py[i+1]-py[i])/Math.max((v[i]+v[i+1])/2,2);return T}
+// Pro Abschnitt: Mischung aus rundester und kürzester Linie, die die schnellste Zeit ergibt
+function mischeZeit(B,oK,oS,par){const n=B.n,SEK=20,ns=Math.ceil(n/SEK),eps=new Float64Array(ns);
+ const misch=()=>{const o=new Float64Array(n);for(let i=0;i<n;i++){const f=i/SEK-.5,a=clamp(Math.floor(f),0,ns-1),b=Math.min(a+1,ns-1),t=clamp(f-a,0,1),e=eps[a]+(eps[b]-eps[a])*t;o[i]=oK[i]+(oS[i]-oK[i])*e}return o};
+ let best=zeitFuer(B,misch(),par);const t0=best;
+ for(let pass=0;pass<2;pass++)for(let j=0;j<ns;j++){const alt=eps[j];let bw=alt;for(const e of[0,.2,.4,.6,.8]){if(e===alt)continue;eps[j]=e;const T=zeitFuer(B,misch(),par);if(T<best-1e-4){best=T;bw=e}}eps[j]=bw}
+ stats.gewinn=t0-best;return misch()}
+
+// ================= Zustand =================
+let modus='rennen',R=null,zeit=0,kal,car,ai,pl,mess,stopps=[],naechsterStopp=0,aktiv=false,karteOffen=false,mehrfach=false,debugAn=false;
+const gesperrt=new Map();let cones=[],verkehr=[],leute=[],spuren=[],leuteTimer=2,testTimer=1,letzteBerechnung=-9;
+const stats={spruenge:0,kol:0,eng:null,aus:0,brems:0,tempoSum:0,tempoT:0,gewinn:0,typ:{h:0,a:0,f:0,p:0,w:0},ankunft:0};
+const opt={test:true,planer:true,verkehr:true,leute:true,zeitlupe:false,debug:false};
+function neuKal(){const g0=Math.tan(35*Math.PI/180)/(CL*.6);kal={gain:Array(8).fill(g0),acc:Array(8).fill(25),brk:Array(8).fill(35),grip:80,n:0}}
+function parameter(){const m=MODI[modus],b=kal.brk.reduce((a,c)=>a+c)/8;return{vmax:VMAX*m.tempo,quer:Math.min(m.quer,kal.grip*m.reserve),brems:Math.min(m.brems,b*m.reserve),beschl:kal.acc[0],v0:Math.max(car.v,0)}}
+function neuAuto(){const s=SEGS[5];car={x:s.ax+(s.bx-s.ax)*.3,y:s.ay+(s.by-s.ay)*.3,h:Math.atan2(s.by-s.ay,s.bx-s.ax),v:0,delta:0,steer:0,thr:0,om:0,slip:0,wandT:0,z:0,vz:0,air:false};
+ const dx=Math.cos(car.h),dy=Math.sin(car.h);car.x-=dy*LANE;car.y+=dx*LANE;
+ ai={hint:null,st:0,int:0,steht:0,bBis:0,bGas:0,bSt:0,grund:'',ziel:null,vorh:null,praez:.5,brems:false};pl={d:0,Lt:20,sH:0,vErl:1e9,grund:null,kand:[],alt:null,altT:0};mess={vPrev:0,aG:0,lp:0,lp2:0,gp:0,kI:0}}
+function neuVerkehr(){const z=rng(5);verkehr=[];for(let i=0;i<10;i++){const t={e:Math.floor(z()*SEGS.length),dir:z()<.5?1:-1,t:z(),vSoll:30+z()*14,v:30,x:0,y:0,h:0,vx:0,vy:0,hd:null,f:['#3b82f6','#f5f5f5','#16a34a','#facc15','#111827','#9333ea'][i%6]};verkehrPos(t);naechsteWahl(t);verkehr.push(t)}}
+function spurPunkt(e,dir,tt,off){const s=SEGS[e],f=dir>0,ax=f?s.ax:s.bx,ay=f?s.ay:s.by,dx=(f?s.bx-s.ax:s.ax-s.bx)/s.len,dy=(f?s.by-s.ay:s.ay-s.by)/s.len,o=LANE+off;return{x:ax+dx*s.len*tt-dy*o,y:ay+dy*s.len*tt+dx*o,h:Math.atan2(dy,dx)}}
+function naechsteWahl(t){const end=t.dir>0?SEGS[t.e].b:SEGS[t.e].a,o=ADJ[end].filter(q=>q[2]!==t.e),w=o.length?o[Math.floor(Math.random()*o.length)]:ADJ[end][0];t.ne={e:w[2],dir:SEGS[w[2]].a===end?1:-1}}
+// Vorhersage wie Tesla: das Fahrzeug folgt seiner Spur und biegt dort ab, wo es abbiegen wird (Blinker)
+function verkehrVorher(t,sek){const weg=t.wegen?t.v*sek:Math.min(t.v*sek+11*sek*sek,Math.max(t.v,t.vSoll)*sek);let tt=t.t+weg/SEGS[t.e].len;if(tt<=1)return spurPunkt(t.e,t.dir,tt,t.off||0);const rest=(tt-1)*SEGS[t.e].len;return spurPunkt(t.ne.e,t.ne.dir,Math.min(1,rest/SEGS[t.ne.e].len),0)}
+function verkehrPos(t){const s=SEGS[t.e],f=t.dir>0,ax=f?s.ax:s.bx,ay=f?s.ay:s.by,dx=(f?s.bx-s.ax:s.ax-s.bx)/s.len,dy=(f?s.by-s.ay:s.ay-s.by)/s.len;const o=LANE+(t.off||0);t.x=ax+dx*s.len*t.t-dy*o;t.y=ay+dy*s.len*t.t+dx*o;t.h=Math.atan2(dy,dx);t.vx=dx*t.v;t.vy=dy*t.v}
+
+// ================= Lernen =================
+const bin=v=>clamp(Math.floor(Math.abs(v)/VMAX*8),0,7);
+function lernW(a,b,w,r){for(let i=Math.max(0,b-1);i<=Math.min(7,b+1);i++)a[i]+=(w-a[i])*(i===b?r:r*.3)}
+function lerne(v,a,kM,beta,aLat,eben){const b=bin(v),ruhig=Math.abs(mess.lp-mess.lp2)<.03;
+ if(v>4&&kM!=null&&Math.abs(mess.lp)>.08&&beta<.05&&ruhig){const g=kM/mess.lp,alt=kal.gain[b];if(g>alt*.25&&g<alt*4){lernW(kal.gain,b,g,.04);kal.n++}}
+ if(mess.gp>.9&&v>1&&a>0)lernW(kal.acc,b,a,.05);
+ if(mess.gp<-.3&&v>2&&a<0)lernW(kal.brk,b,-a/Math.min(1,-mess.gp),.05*(-mess.gp)); // auch Teilbremsungen: Bremse wirkt anteilig zum Pedal
+ // Grip aus dem Reibungskreis: quer UND längs zusammen (Rennen: bremst und beschleunigt meist in der Kurve)
+ if(eben&&v>8){const aT=Math.hypot(aLat,Math.abs(a)<40?a:0);if(beta>.07&&Math.abs(mess.gp)<.5)kal.grip+=(aT-kal.grip)*.2;else if(aT>kal.grip)kal.grip+=(aT-kal.grip)*.05;kal.grip=clamp(kal.grip,10,400)}}
+
+// ================= Route =================
+function baueRoute(){const m=MODI[modus];let P=[[car.x,car.y]],x=car.x,y=car.y,h=car.h;
+ for(let i=naechsterStopp;i<stopps.length;i++){const a=abschnitt(x,y,h,stopps[i][0],stopps[i][1]);for(const p of a.slice(1))P.push(p);const l=P.length;x=P[l-1][0];y=P[l-1][1];if(l>1)h=Math.atan2(P[l-1][1]-P[l-2][1],P[l-1][0]-P[l-2][0])}
+ P=P.filter((p,i,a)=>i===0||hyp(p[0]-a[i-1][0],p[1]-a[i-1][1])>1);if(P.length<2)return null;
+ let Q=resample(P,4);
+ if(!m.renn){const L0=mkLinie(Float64Array.from(Q,p=>p[0]),Float64Array.from(Q,p=>p[1]));Q=resample(Q.map((p,i)=>{const r=Math.max(0,Math.min(1,L0.s[i]/25,(L0.L-L0.s[i])/25));return[p[0]+L0.nx[i]*LANE*r,p[1]+L0.ny[i]*LANE*r]}),4)}
+ if(Q.length<3)Q.splice(1,0,[(Q[0][0]+Q[Q.length-1][0])/2,(Q[0][1]+Q[Q.length-1][1])/2]);
+ const B=mkLinie(Float64Array.from(Q,p=>p[0]),Float64Array.from(Q,p=>p[1])),lo=new Float64Array(B.n),hi=new Float64Array(B.n);
+ // Korridor: wie weit links/rechts ist noch Straße? (auf 1/8 Stud genau)
+ // Rennen: Gehweg zählt mit (Kurven fett schneiden), feste Hindernisse (geparkte Autos, Pylonen) sind schon in der Linie -> kein Ausweichen nötig
+ const statisch=m.renn?[...cones.filter(c=>!c.weg).map(c=>({x:c.x,y:c.y,r:CONE_R})),...GEPARKT.map(p=>({x:p.x,y:p.y,b:obb(p.x,p.y,p.h,CL/2+2,CW/2)}))]:[];
+ const fahrbar=m.renn?(x,y,rd=1.2)=>strasse(x,y).d<=ROAD+SIDE-.5&&!statisch.some(o=>hyp(o.x-x,o.y-y)<14+rd&&(o.b?punktOBB(x,y,o.b)<=rd:hyp(o.x-x,o.y-y)<o.r+rd)):aufStrasse;
+ let cV=0;
+ for(let i=0;i<B.n;i++){let rd=1.2;const P=k=>fahrbar(B.px[i]+B.nx[i]*k,B.py[i]+B.ny[i]*k,rd);
+  const rand=(c,sd)=>{if(!P(c))return 0;let f=0;for(let k=1;k<=40&&P(c+k*sd);k++)f=k;let a=f,b=f+1;for(let r=0;r<3;r++){const mm=(a+b)/2;if(P(c+mm*sd))a=mm;else b=mm}return a};
+  const spanne=c=>[c-rand(c,-1)+CW/2+.15,c+rand(c,1)-CW/2-.15];
+  // nur Lücken, in die das Auto passt: von der Mitte aus die nächste breit genug suchen (bevorzugt auf der bisherigen Seite)
+  // mit Wohlfühlabstand 1,2 suchen; passt nirgends, dann knapp (0,1) – Millimeter-Lücken bleiben fahrbar
+  let c=0,l=1,h=0;for(const r2 of m.renn?[1.2,.1]:[1.2]){rd=r2;c=0;[l,h]=spanne(0);if(!P(0)||l>h){for(let k=1;k<=40;k++){let ok=false;for(const sd of cV<0?[-1,1]:[1,-1]){const cc=k*sd;if(!P(cc))continue;const sp=spanne(cc);if(sp[0]<=sp[1]){c=cc;[l,h]=sp;ok=true;break}}if(ok)break}}if(l<=h)break}
+  cV=c;if(l<=h){lo[i]=l;hi[i]=h}else lo[i]=hi[i]=(l+h)/2}
+ const T=m.renn?1e9:1.5,lo2=lo.map(v=>Math.max(v,-T)),hi2=hi.map(v=>Math.min(v,T));lo2[0]=hi2[0]=lo2[B.n-1]=hi2[B.n-1]=0;
+ let o=glaetten(B,lo2,hi2,true,700);stats.gewinn=0;
+ if(m.renn)o=mischeZeit(B,o,glaetten(B,lo2,hi2,false,400),parameter());
+ const Rn=mkLinie(Float64Array.from(o,(v,i)=>B.px[i]+B.nx[i]*v),Float64Array.from(o,(v,i)=>B.py[i]+B.ny[i]*v));
+ Rn.lo=Float64Array.from(lo,(v,i)=>v-o[i]);Rn.hi=Float64Array.from(hi,(v,i)=>v-o[i]);letzteBerechnung=zeit;hoehenProfil(Rn);return Rn}
+// wie im Skript: Boden unter jedem Linienpunkt -> Steigung, Kuppe/Senke, Querneigung, Kurvenrichtung
+function hoehenProfil(R){const n=R.n,z=new Float64Array(n);R.steig=new Float64Array(n);R.kv=new Float64Array(n);R.quer=new Float64Array(n);R.ri=new Float64Array(n);
+ for(let i=0;i<n;i++){z[i]=hoehe(R.px[i],R.py[i]);const e=1.5,gx=(hoehe(R.px[i]+e,R.py[i])-hoehe(R.px[i]-e,R.py[i]))/(2*e),gy=(hoehe(R.px[i],R.py[i]+e)-hoehe(R.px[i],R.py[i]-e))/(2*e);R.quer[i]=-(gx*R.nx[i]+gy*R.ny[i])/Math.sqrt(1+gx*gx+gy*gy)}
+ for(let i=1;i<n-1;i++){const d1=Math.max(R.s[i]-R.s[i-1],.1),d2=Math.max(R.s[i+1]-R.s[i],.1);R.steig[i]=(z[i+1]-z[i-1])/(d1+d2);R.kv[i]=((z[i+1]-z[i])/d2-(z[i]-z[i-1])/d1)/((d1+d2)/2);
+  const ax=R.px[i]-R.px[i-1],ay=R.py[i]-R.py[i-1],bx=R.px[i+1]-R.px[i],by=R.py[i+1]-R.py[i],c=ax*by-ay*bx;R.ri[i]=c>1e-6?1:c<-1e-6?-1:0}
+ R.steig[0]=R.steig[1]||0;R.steig[n-1]=R.steig[n-2]||0;R.z=z}
+
+// ================= Hindernisse + Planer =================
+function hindernisse(){const o=[];for(const c of cones)if(!c.weg)o.push({k:'h',x:c.x,y:c.y,r:CONE_R,vx:0,vy:0,ref:c});
+ for(const p of GEPARKT)o.push({k:'a',b:obb(p.x,p.y,p.h,CL/2,CW/2),x:p.x,y:p.y,vx:0,vy:0,ref:p});
+ if(opt.verkehr)for(const t of verkehr)o.push({k:'f',b:obb(t.x,t.y,t.h,CL/2,CW/2),x:t.x,y:t.y,vx:t.vx,vy:t.vy,pred:z=>verkehrVorher(t,z),ref:t});
+ if(opt.leute&&MODI[modus].personen!==false)for(const p of leute)if(!p.hit)o.push({k:'p',x:p.x,y:p.y,r:PED_R,vx:p.vx,vy:p.vy,ref:p});return o}
+// Ausweichkurve (Hermite): startet mit Versatz d0 UND aktueller Schräglage m0, endet bei d gerade
+function herm(d0,m0,d,Lt,sc){const x=Math.min(1,Math.max(0,sc/Lt));if(x>=1)return{o:d,m:0};const x2=x*x,x3=x2*x;return{o:d0+(d-d0)*(3*x2-2*x3)+Lt*m0*(x3-2*x2+x),m:(d-d0)*(6*x-6*x2)/Lt+m0*(3*x2-4*x+1)}}
+// mit Halte-Strecke sH: erst auf d0 bleiben (Slalom: am ersten Hindernis vorbei), dann ausweichen
+function pfad(d0,m0,d,Lt,sH,sc){if(!sH)return herm(d0,m0,d,Lt,sc);if(sc<sH)return herm(d0,m0,d0,sH,sc);return herm(d0,0,d,Lt,sc-sH)}
+const hermKmax=(dd,m0,Lt)=>Math.max(Math.abs(6*dd-4*Lt*m0),Math.abs(-6*dd+2*Lt*m0))/(Lt*Lt);
+// rollend vorbeilassen: höchstes Tempo vc, bei dem das Auto (erst bremsen, dann rollen) nicht vor tZ an der Stelle ist
+function nachTempo(v,b,an,tZ){const T=vc=>{const db=(v*v-vc*vc)/(2*b);if(vc>=v)return an/Math.max(v,.1);if(db>=an)return(v-Math.sqrt(Math.max(0,v*v-2*b*an)))/b;return(v-vc)/b+(an-db)/Math.max(vc,.01)};
+ let lo=0,hi=Math.max(v,an/tZ);if(T(hi)>=tZ)return hi;for(let i=0;i<20;i++){const mm=(lo+hi)/2;if(T(mm)>=tZ)lo=mm;else hi=mm}return lo}
+function plane(sAuto,d0,v,vW,m,eff,obs,m0){
+ const Hs=Math.max(8,Math.min(R.L-sAuto,Math.max(110,v*2.6))),vEff=Math.max(v,4),vPlan=Math.max(4,(v+Math.min(v,vW))/2),gap=m.minL+m.zeitL*Math.max(v,0)*.5;
+ const marg=m.sicher+Math.min(ai.praez,.6),qG=eff.quer*.92,LtN=Math.max(14,v*.7);
+ const scan=obs.filter(o=>hyp(o.x-car.x,o.y-car.y)<Hs+90+hyp(o.vx,o.vy)*4),nah=scan.filter(o=>{if(o.k!=='p')return true;const q=at(R,sAuto+Math.min(Hs,hyp(o.x-car.x,o.y-car.y))),tx=q.ny,ty=-q.nx;return Math.abs(o.vx*tx+o.vy*ty)>Math.abs(o.vx*ty-o.vy*tx)}) /* Personen längs der Fahrbahn wie Hindernisse; querende regelt das Zeitfenster */,nahP=scan.filter(o=>o.k==='p'),relevant=new Set();pl.scan=scan;pl.scanR=Hs+90;
+ const dset=new Set([d0,0,pl.d]);for(let d=-28;d<=28;d+=2)dset.add(d);
+ const kand=[];for(const d of dset){kand.push([d,LtN]);const dd=Math.abs(d-d0);if(dd>.5){const LtK=Math.max(6,Math.sqrt(6*dd*v*v/qG));if(LtK<LtN*.8)kand.push([d,LtK]);else if(LtK>LtN*1.2)kand.push([d,Math.min(LtK*1.15,Hs*.8)])}} // lange, sanfte Variante: zurück ohne Tempo zu verlieren
+ let best=null;pl.kand=[];const hRest=pl.sH?Math.round(Math.max(0,pl.sH-(sAuto-(pl.sAt||0)))):0;
+ const bewerte=(d,Lt,sH=0)=>{const pts=[],ssA=[];let ok=true,hitS=null,hitV=0,typ=null,minC=1e9,wer=null,nahster=null,perso=null;
+  for(let s=0;;){const sc=Math.min(s,Hs),q=at(R,sAuto+sc),hp=pfad(d0,m0,d,Lt,sH,sc),o=hp.o,dO=hp.m;
+   const x=q.x+q.nx*o,y=q.y+q.ny*o,hh=Math.atan2(-q.nx,q.ny)+Math.atan(dO);pts.push(x,y);ssA.push(sc);
+   if(sc>Math.min(Lt+sH,Hs*.5)&&(o<R.lo[q.i]-.01||o>R.hi[q.i]+.01))ok=false;
+   if(hitS===null&&nah.length){const t0=sc/vPlan,me=obb(x,y,hh,CL/2,CW/2);
+    // bewegte Objekte: Zeitfenster ±0,35 s, weil das eigene Tempo bis dahin nicht exakt feststeht
+    for(const ob of nah){for(const t of(ob.vx||ob.vy)?[t0,t0+.35,Math.max(0,t0-.35)]:[t0]){let ox=ob.x+ob.vx*t,oy=ob.y+ob.vy*t,oh=null;if(ob.pred){const pp=ob.pred(t);ox=pp.x;oy=pp.y;oh=pp.h}if(hyp(ox-x,oy-y)>24)continue;
+     const dist=ob.b?abstandOBB(me,obb(ox,oy,oh??Math.atan2(ob.b.s,ob.b.c),ob.b.hl,ob.b.hw)):punktOBB(ox,oy,me)-ob.r;if(dist<minC){minC=dist;nahster=ob}
+     if(dist<marg){hitS=sc;hitV=Math.max(0,ob.vx*q.ny-ob.vy*q.nx);typ=ob.k;wer=ob;break}}if(hitS!==null)break}}
+   let naheDran=false;for(const ob of nah)if(hyp(ob.x+ob.vx*sc/vPlan-x,ob.y+ob.vy*sc/vPlan-y)<26){naheDran=true;break}s+=naheDran?2:5;
+   if(sc>=Hs)break}
+  // Personen: kreuzt ihr Laufweg (6 s) die Linie? nur zuerst durch, wenn klar vorbei – sonst davor halten
+  // Zeitfenster: wann ist die Person auf der Linie, wann das Auto? Überschneiden -> langsamer, sodass das Auto erst danach ankommt (oder davor hält)
+  let vPers=Infinity;
+  for(const ob of nahP){const ex=ob.vx*6,ey=ob.vy*6,l2=ex*ex+ey*ey||1,vp=hyp(ob.vx,ob.vy)||1,rz=ob.r+CW/2+Math.max(marg,.4)+.6;
+   for(let k=0;k<pts.length;k+=2){const sK=ssA[k/2],u=clamp(((pts[k]-ob.x)*ex+(pts[k+1]-ob.y)*ey)/l2,0,1);
+    if(hyp(ob.x+ex*u-pts[k],ob.y+ey*u-pts[k+1])<rz+2.6){const tEin=Math.max(0,(u*6*vp-rz-2.6)/vp),tAus=(u*6*vp+rz+2.6)/vp,an=Math.max(0,sK-CL/2),ab=sK+CL/2;
+     if(an/Math.max(v,vPlan)<tAus+.3&&ab/vPlan+.8>tEin){const hs=Math.max(0,an-1),vStopp=hs<m.minL*.3?0:Math.sqrt(2*eff.brems*Math.max(0,hs-m.minL*.5)),vNach=nachTempo(v,eff.brems,an,tAus+.4);vPers=Math.min(vPers,Math.max(vStopp,vNach));perso=ob;if(vStopp>=vNach&&(hitS===null||hs<hitS)){hitS=hs;hitV=0;typ='p'}}
+     break}}}
+  const erster=d===d0&&Lt===LtN&&!sH;if(!ok&&!erster){pl.kand.push({pts,ok:false});return}
+  let vErl=vW,grund=null;
+  if(vPers<vErl){vErl=vPers;grund='Lasse Person vorbei'}
+  if(hitS!==null&&(typ!=='p'||wer)){vErl=Math.min(vW,hitS<m.minL*.4?0:hitV+Math.sqrt(2*eff.brems*Math.max(0,hitS-gap)));grund=typ==='f'?(hitV>3?'Folge Fahrzeug':'Fahrzeug im Weg'):typ==='p'?'Person im Weg':'Hindernis'}
+  const dd=Math.abs(d-d0),km=sH?Math.max(hermKmax(0,m0,sH),hermKmax(d-d0,0,Lt)):hermKmax(d-d0,m0,Lt);if(km>1e-4){const vSw=Math.sqrt(qG/km);if(vSw<vErl){vErl=vSw;grund=grund||'Ausweichen'}}
+  if(minC<2){const vEng=14+40*Math.max(0,minC);if(vEng<vErl){vErl=vEng;grund=grund||'Enge Lücke'}}
+  const stat=typ==='h'||typ==='a';
+  const kosten=(vW-vErl)*(m.zeitG+(stat?3:0))+Math.abs(d)*m.abwG+Math.abs(d-pl.d)*.1+(Math.abs(pl.d)>2&&Math.abs(d)>2&&Math.sign(d)!==Math.sign(pl.d)?25:0)+(sH?2:0)+Math.abs(sH-hRest)*.02+Math.max(0,m.wohl-minC)*m.abstG+(ok?0:60);
+  const k={pts,ok:true,blockiert:hitS!==null,hitS,kosten,d,Lt,sH,vErl,grund,minC,wer,perso,nahster:minC<m.wohl?nahster:null};pl.kand.push(k);if(!best||kosten<best.kosten)best=k};
+ for(const[d,Lt]of kand)bewerte(d,Lt);
+ // Lückensuche: an der engsten Stelle in Viertel-Stud-Schritten messen, wo am meisten Platz ist, und genau dort durch
+ const blockS=Math.min(...pl.kand.filter(k=>k.ok&&k.blockiert&&k.hitS!=null).map(k=>k.hitS));
+ if(isFinite(blockS)&&best.vErl<vW-2&&nah.length){const neu=[];
+  for(const sS of[blockS+2,blockS+8]){if(sS>Hs)continue;const q=at(R,sAuto+sS),t=sS/vPlan,hq=Math.atan2(-q.nx,q.ny),obsT=nah.map(ob=>{let ox=ob.x+ob.vx*t,oy=ob.y+ob.vy*t,oh=null;if(ob.pred){const pp=ob.pred(t);ox=pp.x;oy=pp.y;oh=pp.h}return{ob,ox,oy,oh}}).filter(o=>hyp(o.ox-q.x,o.oy-q.y)<45);
+   let lauf=null;const frei=[];for(let o=-28;o<=28.01;o+=.25){let c=-1;if(o>=R.lo[q.i]&&o<=R.hi[q.i]){const me=obb(q.x+q.nx*o,q.y+q.ny*o,hq,CL/2,CW/2);c=1e9;for(const{ob,ox,oy,oh}of obsT){const dd=ob.b?abstandOBB(me,obb(ox,oy,oh??Math.atan2(ob.b.s,ob.b.c),ob.b.hl,ob.b.hw)):punktOBB(ox,oy,me)-ob.r;if(dd<c)c=dd}}
+    if(c>=marg){if(!lauf)lauf={a:o,b:o,best:o,c};lauf.b=o;if(c>lauf.c+1e-6){lauf.c=c;lauf.best=o}}else if(lauf){frei.push(lauf);lauf=null}}
+   if(lauf)frei.push(lauf);
+   for(const f of frei){const mitte=Math.min(f.c,9)>=8.9?(f.a+f.b)/2:f.best;neu.push(Math.round(mitte*4)/4)}}
+  for(const d of[...new Set(neu)].slice(0,6)){bewerte(d,LtN);const dd=Math.abs(d-d0);if(dd>.5){const LtK=Math.max(6,Math.sqrt(6*dd*v*v/qG));if(LtK<LtN*.8)bewerte(d,LtK)}}}
+ // Slalom: erst geradeaus halten, dann versetzen (eine Kurve allein kommt nicht an zwei Hindernissen vorbei)
+ if(best.vErl<vW-2&&nah.length){const hs=new Set([15,30,50,hRest]);hs.delete(0);for(const sH of hs){if(sH>Hs*.7)continue;for(const d of dset){if(Math.abs(d-d0)<1.5)continue;bewerte(d,LtN,sH);const LtK=Math.max(6,Math.sqrt(6*Math.abs(d-d0)*v*v/qG));if(LtK<LtN*.8)bewerte(d,LtK,sH)}}}
+ const linie=pl.kand.find(k=>k.ok&&k.d===0&&k.Lt===LtN&&!k.sH);if(linie&&!linie.blockiert&&linie.vErl>=vW-.5&&!linie.perso&&best.vErl<=linie.vErl+3)best=linie;
+ for(const ob of[best.wer,best.perso,best.nahster])if(ob)relevant.add(ob.ref);pl.relevant=relevant;
+ pl.best=best;best.gewaehlt=true;const warAus=Math.abs(pl.d)>3;pl.d=best.d;pl.Lt=best.Lt;pl.sH=best.sH;pl.sAt=sAuto;pl.vErl=best.vErl;pl.grund=best.grund;
+ const istAus=Math.abs(best.d)>3&&pl.kand.some(k=>k.ok&&k.d===0&&k.blockiert);if(istAus&&!warAus&&zeit-(ai.ausT||-9)>1.5){stats.aus++;ai.ausT=zeit}
+ const bremst=best.blockiert&&best.vErl<vW-8;if(bremst&&!ai.brems&&zeit-(ai.bremsT||-9)>1.5){stats.brems++;ai.bremsT=zeit}ai.brems=bremst}
+
+// ================= Fahren =================
+// fährt das Auto mit dieser Krümmung frei? (Wende-Bogen gegen Hindernisse und Häuser prüfen)
+function bogenFrei(k,richtung=1){const ob=hindernisse().filter(o=>o.k!=='p'&&hyp(o.x-car.x,o.y-car.y)<40);let x=car.x,y=car.y,h=car.h;
+ for(let i=0;i<14;i++){const ds=1.2*richtung;h+=k*ds;x+=Math.cos(h)*ds;y+=Math.sin(h)*ds;const me=obb(x,y,h,CL/2+.4,CW/2+.4);
+  for(const o of ob){const d=o.b?abstandOBB(me,o.b):punktOBB(o.x,o.y,me)-o.r;if(d<=0)return false}
+  for(const[ex,ey]of ecken(me)){if(HAEUSER.some(b=>ex>b.x&&ex<b.x+b.w&&ey>b.y&&ey<b.y+b.h))return false}}return true}
+function stop(grund,fertig){aktiv=false;car.steer=0;car.thr=0;if(fertig){stopps=[];naechsterStopp=0}$('z1').textContent=grund;$('z2').textContent=!fertig&&stopps.length?'Karte öffnen und Losfahren = weiterfahren':'';setTimeout(()=>{if(!aktiv)$('status').hidden=true},2500)}
+function fahre(dt){
+ const m=MODI[modus],v=car.v;
+ const a=(v-mess.vPrev)/dt;mess.aG+=(a-mess.aG)*Math.min(1,dt*12);mess.vPrev=v;
+ // Sensoren wie im Spiel: Neigung des Autos (Steigung), Schräglage, Boden unter der Front
+ const gl=gelaende(car.x,car.y,Math.cos(car.h),Math.sin(car.h)),neigung=gl.sl/Math.sqrt(1+gl.sl*gl.sl),eben=Math.abs(gl.sl)<.08&&Math.abs(gl.seite)<.08;
+ if(car.air){car.thr=0;car.steer=ai.st*.5;ai.grund='In der Luft';return}
+ const kM=Math.abs(v)>3?car.om/v:null;if(aufStrasse(car.x,car.y)&&zeit-(car.lande||-9)>.5)lerne(v,mess.aG+G*neigung,kM,car.slip,Math.abs(v*car.om),eben);
+ const b=bin(v),gain=kal.gain[b],bremsEff=Math.min(m.brems,kal.brk[b]*m.reserve),querEff=Math.min(m.quer,kal.grip*m.reserve);
+ const pr=proj(R,car.x,car.y,ai.hint,25);ai.hint=pr.d>60?null:pr.i;
+ const pa=at(R,pr.s),d0=(car.x-pa.x)*pa.nx+(car.y-pa.y)*pa.ny;let he=car.h-Math.atan2(-pa.nx,pa.ny);he=Math.atan2(Math.sin(he),Math.cos(he));const m0=clamp(Math.tan(clamp(he,-1.2,1.2)),-1,1)*(v>=0?1:-1);
+ const st=stopps[naechsterStopp];if(st&&naechsterStopp<stopps.length-1&&hyp(st[0]-car.x,st[1]-car.y)<16)naechsterStopp++;
+ if(R.L-pr.s<7&&Math.abs(v)<2){stats.ankunft++;stop('Ziel erreicht',true);return}
+ if(pr.d>25&&zeit-letzteBerechnung>2){const n=baueRoute();if(n){R=n;ai.hint=null;pl.alt=null;return}}
+ // wie genau folgt das Auto seiner Linie? (für den Sicherheitsabstand)
+ if(pl.alt&&v>5&&zeit>=ai.bBis&&Math.abs(pl.alt.d-pl.d)<.1&&Math.abs(pl.alt.Lt-pl.Lt)<.1&&pl.alt.sH===pl.sH){const oE=pfad(pl.alt.d0,pl.alt.m0,pl.alt.d,pl.alt.Lt,pl.alt.sH,Math.max(0,pr.s-pl.alt.s0)).o;ai.praez+=(Math.min(2,Math.abs(d0-oE))-ai.praez)*Math.min(1,dt*1.5)}
+ if(zeit-pl.altT>.25){pl.alt={d0,m0,d:pl.d,Lt:pl.Lt,sH:pl.sH,s0:pr.s};pl.altT=zeit}
+ const tau=dt+LATENZ,hx=Math.cos(car.h),hy=Math.sin(car.h),pxP=car.x+hx*v*tau,pyP=car.y+hy*v*tau,hP=car.h+car.om*tau;
+ const prP=proj(R,pxP,pyP,pr.i,25),pP=at(R,prP.s),d0P=(pxP-pP.x)*pP.nx+(pyP-pP.y)*pP.ny;
+ const vMax=VMAX*m.tempo;let vZ=vMax,grund='Freie Fahrt';const beg=(x,w)=>{if(x<vZ){vZ=x;grund=w}};
+ const vorlauf=Math.max(v,0)*tau;
+ // Tempoprofil rückwärts mit Reibungskreis (Bremsen in die Kurve hinein)
+ const idx=[];for(let j=pr.i+1;j<R.n&&R.s[j]-pr.s<=350;j++)idx.push(j);
+ // 3D: Kuppe = weniger Bodendruck (Grip, Abheben), Senke = mehr, Steilkurve hilft, bergab bremst es schlechter
+ const bremsAn=(i,vv)=>{const last=clamp(1+vv*vv*R.kv[i]/G,.2,1.5),lat=vv*vv*R.k[i];return Math.max(2,bremsEff*last*Math.sqrt(Math.max(.05,1-(lat/querEff)**2))+G*R.steig[i])};
+ if(idx.length){const L=idx.length,vb=new Float64Array(L),wh=new Array(L);for(let q=0;q<L;q++){const i=idx[q],k=R.k[i],kv=R.kv[i],qn=R.quer[i]*R.ri[i];let vp=vMax,w='Kurve voraus';
+   if(k>1e-5){const nen=k-querEff*kv/G,zae=querEff*Math.sqrt(Math.max(0,1-qn*qn))+G*qn;if(nen>1e-6)vp=Math.min(vp,Math.sqrt(Math.max(zae,1)/nen))}
+   if(kv<-1e-4){const vk=Math.sqrt((1-m.kuppe)*G/-kv);if(vk<vp){vp=vk;w='Kuppe voraus'}}
+   vb[q]=vp;wh[q]=w}
+  if(idx[L-1]===R.n-1){vb[L-1]=0;wh[L-1]='Ziel voraus'}
+  for(let q=L-2;q>=0;q--){const ds=R.s[idx[q+1]]-R.s[idx[q]],c=Math.sqrt(vb[q+1]*vb[q+1]+2*bremsAn(idx[q+1],vb[q+1])*ds);if(c<vb[q]){vb[q]=c;wh[q]=wh[q+1]}}
+  const vn=Math.sqrt(vb[0]*vb[0]+2*bremsAn(idx[0],vb[0])*Math.max(0,R.s[idx[0]]-pr.s-vorlauf));if(vn<vMax)beg(vn,wh[0])}
+ if(d0<R.lo[pr.i]-4||d0>R.hi[pr.i]+4)beg(vMax*.5,'Zurück zur Route');
+ ai.__d0=+d0.toFixed(2);ai.__m0=+m0.toFixed(3);plane(pr.s,d0,Math.max(v,0),vZ,m,{brems:Math.max(2,bremsEff+G*neigung),quer:querEff},hindernisse(),m0);
+ // Rennen: liegt ein neues festes Hindernis auf der Ideallinie, die Linie sofort neu optimieren (mit dem Hindernis) statt auszuweichen
+ if(m.renn&&zeit-letzteBerechnung>.6){const L0=pl.kand.find(k=>k.ok&&k.d===0&&!k.sH&&k.blockiert&&k.wer&&(k.wer.k==='h'||k.wer.k==='a'));if(L0){const fest=k=>k.blockiert&&k.wer&&(k.wer.k==='h'||k.wer.k==='a'),alle=pl.kand.filter(k=>k.ok);
+  // jede Linie stößt auf etwas Festes = Straße ist zu -> sofort anders abbiegen statt hinfahren und wenden
+  if(alle.every(fest)){const w=L0.wer;gesperrt.set(naechsteKante(w.x,w.y).si,{bis:zeit+30,x:w.x,y:w.y});stats.umleit=(stats.umleit||0)+1}
+  const n=baueRoute();if(n){R=n;ai.hint=null;pl.alt=null;pl.d=0;pl.sH=0;stats.neuLinie=(stats.neuLinie||0)+1;return}}}beg(pl.vErl,pl.grund||'Hindernis');
+ // Straße dicht (steht + nicht vorbei)? -> andere Route suchen
+ const w=pl.best&&pl.best.wer,dicht=w&&pl.vErl<4&&hyp(w.vx,w.vy)<2&&hyp(w.x-car.x,w.y-car.y)<60;ai.dichtT=dicht?(ai.dichtT||0)+dt:0;
+ if(ai.dichtT>1.2){ai.dichtT=0;gesperrt.set(naechsteKante(w.x,w.y).si,{bis:zeit+30,x:w.x,y:w.y});const n=baueRoute();if(n){R=n;ai.hint=null;pl.alt=null;pl.d=0;stats.umleit=(stats.umleit||0)+1;return}}
+ if(Math.abs(pl.d)>3&&grund==='Freie Fahrt')grund='Weiche aus';
+ // Lenken
+ const look=clamp(10+Math.abs(v)*.33,10,48),zq=at(R,prP.s+look),zo=pfad(d0P,m0,pl.d,pl.Lt,pl.sH,look).o;
+ const zx=zq.x+zq.nx*zo,zy=zq.y+zq.ny*zo,hxP=Math.cos(hP),hyP=Math.sin(hP),rx=zx-pxP,ry=zy-pyP,z=rx*hxP+ry*hyP,x=-rx*hyP+ry*hxP,alpha=Math.atan2(x,z);
+ let kS;if(Math.abs(alpha)>1.75){kS=Math.sign(alpha)*gain;beg(10,'Wende');
+  if(zeit>=ai.bBis&&Math.abs(v)<6&&!bogenFrei(Math.sign(alpha)*gain)){const zur=bogenFrei(-Math.sign(alpha)*gain,-1);ai.bBis=zeit+(zur?1.1:.6);ai.bGas=zur?-.7:.4;ai.bSt=zur?-Math.sign(alpha):Math.sign(alpha)}}else kS=2*Math.sin(alpha)/Math.max(hyp(x,z),1);
+ kS=clamp(kS,-gain,gain);
+ // Notbremse (langsam): nur wenn sowohl der jetzige Lenkbogen als auch der, auf den er gerade einlenkt, gegen etwas führt
+ if(v>1&&v<25){const weg=v*v/(2*bremsEff)+1.5,ob=hindernisse().filter(o=>o.k!=='p'&&hyp(o.x-car.x,o.y-car.y)<weg+20);
+  const stoesst=k=>{let x=car.x,y=car.y,h=car.h;for(let sd=0;sd<weg&&ob.length;sd+=.8){h+=k*.8;x+=Math.cos(h)*.8;y+=Math.sin(h)*.8;const me=obb(x,y,h,CL/2,CW/2);if(ob.some(o=>(o.b?abstandOBB(me,o.b):punktOBB(o.x,o.y,me)-o.r)<=.05))return true}return false};
+  if(stoesst(car.om/Math.max(v,1))&&stoesst(kS))beg(0,'Notbremse')}if(Math.abs(kS)>1e-4)beg(Math.sqrt(querEff/Math.abs(kS)),'Kurve (Haftgrenze)');
+ let s=kS;if(kM!=null&&v>3){const fk=kS-kM;mess.kI=clamp(mess.kI*(1-dt*.5)+fk*dt,-.2*gain,.2*gain);s+=.4*fk+1.5*mess.kI}else mess.kI*=Math.max(0,1-dt*2);
+ s=clamp(s/gain,-1,1);s=ai.st+(s-ai.st)*Math.min(1,dt/.035);ai.st=s;
+ // Gas/Bremse
+ const err=vZ-v,aS=clamp(err/.35,-bremsEff*1.5-G*neigung,kal.acc[b]-G*neigung),aMot=aS+G*neigung,ff=aMot>=0?aMot/Math.max(kal.acc[b],1):aMot/Math.max(kal.brk[b],1);
+ let g=ff+.04*err+.05*ai.int;if(g>-1&&g<1)ai.int=clamp(ai.int+err*dt,-20,20);if(vZ<.5)ai.int=Math.min(ai.int,0);g=clamp(g,-1,1);if(g<0&&v<.5)g=0;
+ if(zeit<ai.bBis){g=ai.bGas;s=ai.bSt;grund='Befreie mich';if(Math.abs(v)>3&&!bogenFrei(s*gain,Math.sign(v))){g=-Math.sign(v);ai.bBis=0}}
+ else{if(((vZ>3||grund==='Hindernis'||grund==='Fahrzeug im Weg')&&Math.abs(v)<1)||(grund==='Notbremse'&&Math.abs(v)<2))ai.steht+=dt;else ai.steht=0;
+  if(ai.steht>2.5){ai.steht=0;ai.bBis=zeit+1.2;const obsF=hindernisse(),frei=k=>{const px=car.x+hx*CL*k,py=car.y+hy*CL*k;return!obsF.some(o=>o.k!=='p'&&hyp(o.x-px,o.y-py)<12)&&!HAEUSER.some(h=>px>h.x-4&&px<h.x+h.w+4&&py>h.y-4&&py<h.y+h.h+4)},hintenFrei=frei(-1.1)||!frei(1.1);ai.bGas=hintenFrei?-1:.6;ai.bSt=(hintenFrei?-1:1)*Math.sign(alpha||1)}}
+ car.steer=s;car.thr=g;mess.lp2=mess.lp;mess.lp=s;mess.gp=g;ai.grund=grund;ai.ziel=[zx,zy];ai.vorh=[pxP,pyP];ai.rest=R.L-pr.s}
+
+// ================= Physik (vereinfacht) =================
+function physik(c,dt){
+ c.delta+=(c.steer*MAXST-c.delta)*Math.min(1,dt/SERVO);
+ const hx=Math.cos(c.h),hy=Math.sin(c.h),gl=gelaende(c.x,c.y,hx,hy);
+ // in der Luft: fliegt geradeaus weiter, bis es wieder aufsetzt
+ if(c.air){c.vz-=G*dt;c.z+=c.vz*dt;c.om=0;c.slip=0;c.x=clamp(c.x+hx*c.v*dt,8,W-8);c.y=clamp(c.y+hy*c.v*dt,8,H-8);const zg=hoehe(c.x,c.y);if(c.z<=zg){c.z=zg;c.air=false;c.v*=.95;c.lande=zeit}return}
+ const strasseJa=strasse(c.x,c.y).d<=ROAD+SIDE,cosN=1/Math.sqrt(1+gl.sl*gl.sl);
+ // Bodendruck: Kuppe drückt weniger (weniger Grip), Senke mehr; unter 0 hebt das Auto ab
+ const last=cosN+c.v*c.v*gl.kv/G;
+ if(last<0&&Math.abs(c.v)>10){c.air=true;c.vz=c.v*gl.sl;c.z=gl.z;if(aktiv)stats.spruenge++;return}
+ const grip=GRIP*(strasseJa?1:OFFGRIP)*clamp(last,0,1.6);
+ let a=c.thr>=0?c.thr*ENG*Math.max(0,1-c.v/VMAX):(c.v>.5?c.thr*BRK:c.thr*18);
+ a-=.0035*c.v*Math.abs(c.v)+(strasseJa?0:.5*c.v)+G*gl.sl*cosN;c.v+=a*dt;if(c.thr>=0&&c.v<0&&gl.sl*c.v>=0)c.v=Math.min(0,c.v+30*dt);c.v=clamp(c.v,-18,VMAX*1.3);
+ if(c.thr===0&&Math.abs(c.v)<1.5&&Math.abs(G*gl.sl)<25)c.v*=.8; // Handbremse im Stand
+ const kCmd=Math.tan(c.delta)/WB,lang=Math.min(Math.abs(a),grip*.9),latMax=Math.sqrt(Math.max(0,grip*grip-lang*lang)),v2=c.v*c.v;
+ // Querneigung: Schwerkraft zieht seitlich, die Reifen müssen das mit aufnehmen
+ const gQuer=Math.abs(c.v)>3?-G*gl.seite*cosN:0,bedarf=v2*kCmd-gQuer;
+ let kAct=kCmd;c.slip=0;if(Math.abs(bedarf)>latMax){kAct=(Math.sign(bedarf)*latMax+gQuer)/Math.max(v2,1);c.slip=Math.atan(WB*Math.abs(kCmd-kAct))}
+ c.z=gl.z;c.om=c.v*kAct;c.h+=c.om*dt;c.x=clamp(c.x+Math.cos(c.h)*c.v*dt,8,W-8);c.y=clamp(c.y+Math.sin(c.h)*c.v*dt,8,H-8);
+ for(const b of HAEUSER){if(c.x<b.x-12||c.x>b.x+b.w+12||c.y<b.y-12||c.y>b.y+b.h+12)continue;
+  for(const[ex,ey]of ecken(obb(c.x,c.y,c.h,CL/2,CW/2)))if(ex>b.x&&ex<b.x+b.w&&ey>b.y&&ey<b.y+b.h){const p=[ex-b.x,b.x+b.w-ex,ey-b.y,b.y+b.h-ey],mm=Math.min(...p),i=p.indexOf(mm);if(i===0)c.x-=mm;else if(i===1)c.x+=mm;else if(i===2)c.y-=mm;else c.y+=mm;c.v*=-.2;if(zeit>c.wandT){stats.kol++;stats.typ.w++;if(c===car)(window.__kol=window.__kol||[]).push({typ:'w',v:+c.v.toFixed(1),grund:ai.grund,car:[+c.x.toFixed(0),+c.y.toFixed(0),+c.h.toFixed(2)],thr:+c.thr.toFixed(2),st:+c.steer.toFixed(2)})}c.wandT=zeit+1;break}}
+ if(c.slip>.03&&Math.abs(c.v)>10){const bx=c.x-Math.cos(c.h)*5,by=c.y-Math.sin(c.h)*5,nx=-Math.sin(c.h)*3,ny=Math.cos(c.h)*3;spuren.push([bx+nx,by+ny,c.h],[bx-nx,by-ny,c.h]);if(spuren.length>2400)spuren.splice(0,2)}}
+
+function welt(dt){zeit+=dt;
+ for(const t of verkehr){let soll=t.vSoll;const fx=Math.cos(t.h),fy=Math.sin(t.h);
+  let seiteAuto=0;const pr=(x,y,r,ich)=>{const dx=x-t.x,dy=y-t.y,vorn=dx*fx+dy*fy,quer=-dx*fy+dy*fx;if(vorn>0&&vorn<36&&Math.abs(quer)<4.5+r){soll=Math.min(soll,Math.max(0,(vorn-13)*1.6));if(ich)seiteAuto=quer||1}};
+  pr(car.x,car.y,3.5,true);t.wegen=!!seiteAuto;t.warte=seiteAuto&&t.v<2?(t.warte||0)+dt:0;if(t.warte>1.5)t.offZ=-Math.sign(seiteAuto)*9;if(!seiteAuto&&hyp(car.x-t.x,car.y-t.y)>45)t.offZ=0;
+  if(t.offZ&&!seiteAuto)soll=Math.min(soll,18);
+  {const q=verkehrVorher(t,.4);if(abstandOBB(obb(q.x,q.y,q.h,CL/2,CW/2),obb(car.x,car.y,car.h,CL/2,CW/2))<1.5)soll=0}if(!(t.geist>zeit))for(const o of verkehr)if(o!==t)pr(o.x,o.y,3.5);for(const p of leute)if(!p.hit)pr(p.x,p.y,1.5);
+  t.stau=t.v<1&&!seiteAuto?(t.stau||0)+dt:0;if(t.stau>3){t.stau=0;t.geist=zeit+2.5}
+  t.v+=clamp(soll-t.v,-70*dt,22*dt);t.t+=t.v*dt/SEGS[t.e].len;
+  if(t.t>=1){t.t=(t.t-1)*SEGS[t.e].len;t.e=t.ne.e;t.dir=t.ne.dir;t.t/=SEGS[t.e].len;t.offZ=0;naechsteWahl(t)}
+  t.off=(t.off||0)+clamp((t.offZ||0)-(t.off||0),-8*dt,8*dt);
+  verkehrPos(t);if(t.hd==null)t.hd=t.h;let dh=t.h-t.hd;dh=Math.atan2(Math.sin(dh),Math.cos(dh));t.hd+=dh*Math.min(1,dt*8)}
+ if(opt.leute){leuteTimer-=dt;if(leuteTimer<=0&&leute.length<3){leuteTimer=5+Math.random()*5;let px,py;
+   if(aktiv&&R){const q=at(R,proj(R,car.x,car.y,ai.hint,25).s+120+Math.random()*220);px=q.x;py=q.y}else{const a=Math.random()*6.28;px=car.x+Math.cos(a)*200;py=car.y+Math.sin(a)*200}
+   const k=naechsteKante(px,py),s=SEGS[k.si],dx=(s.bx-s.ax)/s.len,dy=(s.by-s.ay)/s.len,sd=Math.random()<.5?-1:1,w=ROAD+SIDE-1,sp=8+Math.random()*2;
+   leute.push({x:k.px-dy*w*sd,y:k.py+dx*w*sd,vx:dy*sp*sd,vy:-dx*sp*sd,weg:0,ziel:2*w,hit:false,f:['#f59e0b','#a78bfa','#f472b6','#34d399','#60a5fa'][Math.floor(Math.random()*5)]})}}
+ for(const p of leute){if(!p.hit){p.x+=p.vx*dt;p.y+=p.vy*dt}p.weg+=hyp(p.vx,p.vy)*dt}leute=leute.filter(p=>p.weg<p.ziel+4);
+ for(const c of cones)if(c.weg){c.x+=c.vx*dt;c.y+=c.vy*dt;c.vx*=.95;c.vy*=.95;c.a-=dt}cones=cones.filter(c=>!c.weg||c.a>0);
+ // Berührungen + engster Abstand (exakte Rechtecke)
+ const me=obb(car.x,car.y,car.h,CL/2,CW/2),schnell=Math.abs(car.v)>8;
+ const notiere=d=>{if(schnell&&d>0&&(stats.eng==null||d<stats.eng))stats.eng=d};
+ for(const c of cones)if(!c.weg){const d=punktOBB(c.x,c.y,me)-CONE_R;if(d<6)notiere(d);if(d<=0){(window.__kol=window.__kol||[]).push({typ:'h',v:+car.v.toFixed(1),grund:ai.grund,d:pl.d,Lt:+pl.Lt.toFixed(1),praez:+ai.praez.toFixed(2),cone:[+c.x.toFixed(1),+c.y.toFixed(1)],car:[+car.x.toFixed(1),+car.y.toFixed(1),+car.h.toFixed(2)],slip:+car.slip.toFixed(3)});c.weg=true;c.a=1.4;c.vx=Math.cos(car.h)*car.v+(Math.random()-.5)*30;c.vy=Math.sin(car.h)*car.v+(Math.random()-.5)*30;stats.kol++;stats.typ.h++}}
+ for(const p of leute)if(!p.hit){const d=punktOBB(p.x,p.y,me)-PED_R;if(d<=0){p.hit=true;if(Math.abs(car.v)>2&&MODI[modus].personen!==false){stats.kol++;stats.typ.p++;(window.__kol=window.__kol||[]).push({typ:'p',v:+car.v.toFixed(1),grund:ai.grund,vErl:+pl.vErl.toFixed(1),rel:[+(p.x-car.x).toFixed(1),+(p.y-car.y).toFixed(1)],ch:+car.h.toFixed(2),pv:[p.vx.toFixed(1),p.vy.toFixed(1)],weg:+p.weg.toFixed(1),inScan:!!(pl.scan&&pl.scan.some(q=>q.ref===p)),rel2:!!(pl.relevant&&pl.relevant.has(p))})}}}
+ const kont=(o,d,typ)=>{if(d<6)notiere(d);const k=d<=0;if(k&&!o.kontakt&&(typ!=='f'||Math.abs(car.v)>2)){stats.kol++;stats.typ[typ]++;(window.__kol=window.__kol||[]).push({typ,v:+car.v.toFixed(1),grund:ai.grund,d:pl.d,vErl:+pl.vErl.toFixed(1),rel:[+(o.x-car.x).toFixed(1),+(o.y-car.y).toFixed(1)],ch:+car.h.toFixed(2),oh:+(o.h??0).toFixed(2),ov:+(o.v??0).toFixed(1),off:o.off,warte:o.warte,inScan:!!(pl.scan&&pl.scan.some(q=>q.ref===o)),rel2:!!(pl.relevant&&pl.relevant.has(o))});car.v*=.6}o.kontakt=k};
+ for(const p of GEPARKT)kont(p,abstandOBB(me,obb(p.x,p.y,p.h,CL/2,CW/2)),'a');
+ if(opt.verkehr)for(const t of verkehr)kont(t,abstandOBB(me,obb(t.x,t.y,t.h,CL/2,CW/2)),'f');
+ if(aktiv){stats.tempoSum+=Math.abs(car.v)*dt;stats.tempoT+=dt}
+ if(opt.test&&!aktiv&&!karteOffen){testTimer-=dt;if(testTimer<=0){testTimer=1.2;let p;for(let k=0;k<30;k++){const s=SEGS[Math.floor(Math.random()*SEGS.length)],t=.15+Math.random()*.7;p=[s.ax+(s.bx-s.ax)*t,s.ay+(s.by-s.ay)*t];if(hyp(p[0]-car.x,p[1]-car.y)>450)break}stopps=[p];naechsterStopp=0;losfahren()}}}
+
+// ================= Zeichnen =================
+const cv=$('cv'),ctx=cv.getContext('2d'),spiel=$('spiel');let cssW=1,cssH=1,dpr=1;
+const cam={x:0,y:0,z:2,fahrZoom:1,karteZ:1,mx:W/2,my:H/2};
+function groesse(){const r=spiel.getBoundingClientRect();cssW=r.width;cssH=r.height;dpr=Math.min(devicePixelRatio||1,2);cv.width=Math.round(cssW*dpr);cv.height=Math.round(cssH*dpr)}
+new ResizeObserver(groesse).observe(spiel);
+function autoZ(x,y,h,delta,farbe,dunkel){ctx.save();ctx.translate(x,y);ctx.rotate(h);ctx.fillStyle='#0005';ctx.fillRect(-CL/2+1.4,-CW/2+1.8,CL,CW);
+ ctx.fillStyle='#111';for(const[fx,fy,d]of[[CL*.3,-CW/2,delta],[CL*.3,CW/2,delta],[-CL*.3,-CW/2,0],[-CL*.3,CW/2,0]]){ctx.save();ctx.translate(fx,fy);ctx.rotate(d);ctx.fillRect(-2,-1.1,4,2.2);ctx.restore()}
+ ctx.fillStyle=dunkel;ctx.beginPath();ctx.roundRect(-CL/2,-CW/2,CL,CW,2.4);ctx.fill();ctx.fillStyle=farbe;ctx.beginPath();ctx.roundRect(-CL/2,-CW/2,CL,CW-1.3,2.4);ctx.fill();
+ ctx.fillStyle='#1b2430';ctx.beginPath();ctx.roundRect(-.6,-CW/2+1.1,3.8,CW-2.3,1);ctx.fill();ctx.fillStyle='#ffffff55';ctx.fillRect(-CL/2+1.2,-CW/2+1.2,2.6,CW-2.6);ctx.restore()}
+let relief=null;
+function baueRelief(){const c=document.createElement('canvas'),w=320,h=220;c.width=w;c.height=h;const g=c.getContext('2d'),img=g.createImageData(w,h);
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){const x=(i+.5)*W/w,y=(j+.5)*H/h,e=3,gx=(hoehe(x+e,y)-hoehe(x-e,y))/(2*e),gy=(hoehe(x,y+e)-hoehe(x,y-e))/(2*e),z=hoehe(x,y);
+  const licht=clamp((gx+gy)*2.2,-1,1),linie=Math.abs(z)>1&&Math.abs((z/4)-Math.round(z/4))<.06,o=(j*w+i)*4;
+  if(linie){img.data.set([40,30,20,70],o)}else if(licht>0){img.data.set([20,25,30,licht*110],o)}else{img.data.set([255,250,235,-licht*90],o)}}
+ g.putImageData(img,0,0);return c}
+function zeichne(){
+ const md=MODI[modus];ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#7aa560';ctx.fillRect(0,0,cv.width,cv.height);
+ const z=cam.z*dpr;ctx.setTransform(z,0,0,z,cv.width/2-cam.x*z,cv.height/2-cam.y*z);
+ const vx0=cam.x-cssW/2/cam.z-40,vx1=cam.x+cssW/2/cam.z+40,vy0=cam.y-cssH/2/cam.z-40,vy1=cam.y+cssH/2/cam.z+40,sicht=(x,y,r)=>x+r>vx0&&x-r<vx1&&y+r>vy0&&y-r<vy1;
+ for(let r=0;r<3;r++)for(let c=0;c<4;c++){ctx.fillStyle=PARKS.has(c+','+r)?'#5f9a4c':'#d6d1c6';ctx.fillRect(XS[c],YS[r],XS[c+1]-XS[c],YS[r+1]-YS[r])}
+ if(!relief)relief=baueRelief();ctx.imageSmoothingEnabled=true;ctx.drawImage(relief,0,0,W,H);
+ ctx.fillStyle='#7aa560';ctx.beginPath();ctx.ellipse(SEE.x,SEE.y,SEE.rx+30,SEE.ry+26,0,0,7);ctx.fill();
+ ctx.fillStyle='#2f7fc1';ctx.beginPath();ctx.ellipse(SEE.x,SEE.y,SEE.rx,SEE.ry,0,0,7);ctx.fill();ctx.strokeStyle='#8cc6ee';ctx.lineWidth=2;ctx.stroke();
+ ctx.lineCap='round';ctx.lineJoin='round';
+ for(const[w,f]of[[2*(ROAD+SIDE),'#bdb7ac'],[2*ROAD,'#3a3d43']]){ctx.strokeStyle=f;ctx.lineWidth=w;ctx.beginPath();for(const s of SEGS){ctx.moveTo(s.ax,s.ay);ctx.lineTo(s.bx,s.by)}ctx.stroke()}
+ ctx.strokeStyle='#e9c94a';ctx.lineWidth=.9;ctx.setLineDash([7,7]);ctx.beginPath();for(const s of SEGS){const dx=(s.bx-s.ax)/s.len,dy=(s.by-s.ay)/s.len,a=s.a<20?24:2,b=s.b<20?24:2;if(s.len>a+b){ctx.moveTo(s.ax+dx*a,s.ay+dy*a);ctx.lineTo(s.bx-dx*b,s.by-dy*b)}}ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle='#1416184d';for(const[x,y,h]of spuren){if(!sicht(x,y,3))continue;ctx.save();ctx.translate(x,y);ctx.rotate(h);ctx.fillRect(-1.5,-.8,3,1.6);ctx.restore()}
+ if(aktiv&&R){ctx.strokeStyle=karteOffen?md.farbe:md.farbe+'99';ctx.lineWidth=karteOffen?Math.max(3,5/cam.z):1.6;ctx.beginPath();const s0=ai.hint==null?0:ai.hint;for(let i=s0;i<R.n;i+=2)i===s0?ctx.moveTo(R.px[i],R.py[i]):ctx.lineTo(R.px[i],R.py[i]);ctx.stroke()}
+ if(aktiv&&opt.planer&&!karteOffen){for(const k of pl.kand){if(k.gewaehlt)continue;ctx.strokeStyle=!k.ok?'#ffffff12':k.blockiert?'#ff4d4d90':'#ffffff3a';ctx.lineWidth=.7;ctx.beginPath();for(let i=0;i<k.pts.length;i+=2)i?ctx.lineTo(k.pts[i],k.pts[i+1]):ctx.moveTo(k.pts[i],k.pts[i+1]);ctx.stroke()}
+  const g=pl.kand.find(k=>k.gewaehlt);if(g){ctx.strokeStyle='#22d3ee';ctx.lineWidth=2;ctx.beginPath();for(let i=0;i<g.pts.length;i+=2)i?ctx.lineTo(g.pts[i],g.pts[i+1]):ctx.moveTo(g.pts[i],g.pts[i+1]);ctx.stroke()}}
+ for(const c of cones){if(!sicht(c.x,c.y,5))continue;ctx.globalAlpha=c.weg?Math.max(0,c.a/1.4):1;ctx.fillStyle='#0005';ctx.beginPath();ctx.arc(c.x+.8,c.y+1.2,CONE_R+.4,0,7);ctx.fill();ctx.fillStyle='#ff7a00';ctx.beginPath();ctx.arc(c.x,c.y,CONE_R,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(c.x,c.y,CONE_R*.55,0,7);ctx.fill();ctx.fillStyle='#ff7a00';ctx.beginPath();ctx.arc(c.x,c.y,CONE_R*.28,0,7);ctx.fill();ctx.globalAlpha=1}
+ for(const p of leute){if(!sicht(p.x,p.y,4))continue;ctx.globalAlpha=p.hit?.4:1;ctx.fillStyle='#0005';ctx.beginPath();ctx.arc(p.x+.8,p.y+1.2,2.6,0,7);ctx.fill();ctx.fillStyle=p.f;ctx.beginPath();ctx.ellipse(p.x,p.y,2.9,1.9,Math.atan2(p.vy,p.vx)+Math.PI/2,0,7);ctx.fill();ctx.fillStyle='#f1c27d';ctx.beginPath();ctx.arc(p.x,p.y,1.2,0,7);ctx.fill();ctx.globalAlpha=1}
+ for(const p of GEPARKT)if(sicht(p.x,p.y,10))autoZ(p.x,p.y,p.h,0,p.f,'#00000088');
+ if(opt.verkehr)for(const t of verkehr)if(sicht(t.x,t.y,10))autoZ(t.x,t.y,t.hd??t.h,0,t.f,'#00000088');
+ if(karteOffen){ctx.strokeStyle='#22d3ee';ctx.lineWidth=Math.max(1.5,3/cam.z);ctx.beginPath();ctx.arc(car.x,car.y,Math.max(14,22/cam.z),0,7);ctx.stroke()}
+ autoZ(car.x,car.y,car.h,car.delta,md.farbe,'#00000099');
+ // 360°-Scan: alles im Kreis wird verfolgt (weiß), nur was die Bahn betrifft, löst etwas aus (rot, mit Vorhersage)
+ if(aktiv&&opt.planer&&!karteOffen&&pl.scan){ctx.strokeStyle='#22d3ee30';ctx.lineWidth=1/cam.z*1.5;ctx.setLineDash([6/cam.z,6/cam.z]);ctx.beginPath();ctx.arc(car.x,car.y,pl.scanR,0,7);ctx.stroke();ctx.setLineDash([]);
+  for(const o of pl.scan){const rel=pl.relevant&&pl.relevant.has(o.ref);ctx.strokeStyle=rel?'#ff3b3b':'#ffffff70';ctx.lineWidth=rel?1.6:.7;
+   if(o.b){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.atan2(o.b.s,o.b.c));ctx.strokeRect(-o.b.hl-1,-o.b.hw-1,2*o.b.hl+2,2*o.b.hw+2);ctx.restore()}else{ctx.beginPath();ctx.arc(o.x,o.y,o.r+1.2,0,7);ctx.stroke()}
+   if(rel&&(o.vx||o.vy)){ctx.fillStyle='#ff3b3b';for(let z=.5;z<=3;z+=.5){const q=o.pred?o.pred(z):{x:o.x+o.vx*z,y:o.y+o.vy*z};ctx.beginPath();ctx.arc(q.x,q.y,.9,0,7);ctx.fill()}}}}
+ if(aktiv&&opt.planer&&!karteOffen&&ai.ziel){ctx.fillStyle='#ffd400';ctx.beginPath();ctx.arc(ai.ziel[0],ai.ziel[1],1.8,0,7);ctx.fill();ctx.fillStyle='#ff2bd6';ctx.beginPath();ctx.arc(ai.vorh[0],ai.vorh[1],1.4,0,7);ctx.fill()}
+ for(const[x,y,r]of BAEUME){if(!sicht(x,y,r))continue;ctx.fillStyle='#00000035';ctx.beginPath();ctx.ellipse(x+5,y+6,r,r*.8,0,0,7);ctx.fill();ctx.fillStyle='#2b6a2f';ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.fillStyle='#3d8a3f';ctx.beginPath();ctx.arc(x-r*.25,y-r*.25,r*.62,0,7);ctx.fill()}
+ for(const b of HAEUSER){if(!sicht(b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)))continue;ctx.fillStyle='#00000040';ctx.fillRect(b.x+b.hoch*.6,b.y+b.hoch,b.w,b.h);ctx.fillStyle=b.f;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle='#ffffff26';ctx.fillRect(b.x+4,b.y+4,b.w-8,b.h-8);ctx.fillStyle='#00000030';ctx.fillRect(b.x+b.w*.15,b.y+b.h*.2,9,7);ctx.fillRect(b.x+b.w*.6,b.y+b.h*.55,12,8)}
+ stopps.forEach((p,i)=>{if(i<naechsterStopp)return;const ziel=i===stopps.length-1,r=Math.max(ziel?7:5,(ziel?11:8)/cam.z);ctx.fillStyle=md.farbe;ctx.beginPath();ctx.arc(p[0],p[1],r,0,7);ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=r*.25;ctx.stroke();
+  const t=ziel?'Ziel':'Stopp '+(i+1);ctx.save();ctx.translate(p[0],p[1]-r*2.4);ctx.scale(1/cam.z,1/cam.z);ctx.font='700 14px Montserrat,sans-serif';const w=ctx.measureText(t).width+16;ctx.fillStyle='rgba(15,15,20,.88)';ctx.beginPath();ctx.roundRect(-w/2,-13,w,26,8);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,0,1);ctx.restore()})}
+
+// ================= Oberfläche (wie die GUI im Skript) =================
+const kmh=v=>Math.round(Math.abs(v)*1.008);
+function zeigeModus(){for(const k of Object.keys(MODI)){const b=$('m-'+k);b.style.background=k===modus?MODI[k].farbe:'#1e1e24'}$('los').style.background=MODI[modus].farbe}
+function setzeModus(k){const alt=MODI[modus];modus=k;zeigeModus();if(aktiv&&alt.renn!==MODI[k].renn){const n=baueRoute();if(n){R=n;ai.hint=null}}}
+function karteAuf(){if(karteOffen)return;karteOffen=true;$('panel').hidden=false;$('karteW').hidden=true;$('hinweis').textContent=stopps.length?'Ziel neu antippen oder losfahren.':'Tippe auf dein Ziel. Ziehen = verschieben, Mausrad/2 Finger = Zoom';cam.karteZ=Math.min(cssW/W,cssH/H)*.95;cam.mx=W/2;cam.my=H/2;zeigeModus()}
+function karteZu(){karteOffen=false;$('panel').hidden=true;$('karteW').hidden=false}
+function losfahren(){if(naechsterStopp>=stopps.length){$('hinweis').textContent='Erst ein Ziel antippen!';return}const n=baueRoute();if(!n)return;R=n;aktiv=true;ai.hint=null;ai.int=0;ai.steht=0;pl.d=0;pl.alt=null;karteZu();$('status').hidden=false}
+function waehle(wx,wy,shift){const k=naechsteKante(wx,wy),p=[k.px,k.py];if(mehrfach||shift){if(stopps.length-naechsterStopp<8)stopps.push(p)}else{stopps=[p];naechsterStopp=0}const n=stopps.length-naechsterStopp;$('hinweis').textContent=(n===1?'Ziel gesetzt.':n+' Stopps gesetzt.')+' Modus wählen und losfahren.'}
+function anzeige(){
+ const m=MODI[modus];if(aktiv){$('z1').textContent=`Autopilot · ${m.name} · ${kmh(car.v)} km/h`;const eta=(ai.rest||0)/Math.max(stats.tempoT?stats.tempoSum/stats.tempoT:20,5);$('z2').textContent=`${ai.grund} · ${Math.round(ai.rest||0)} Studs · ~${Math.floor(eta/60)}:${String(Math.floor(eta%60)).padStart(2,'0')}${m.renn?' · Ideallinie':''}`}
+ $('debug').hidden=!debugAn;if(debugAn){const b=bin(car.v);$('dbg').textContent=`Lenk-Kennlinie ${kal.gain[b].toFixed(4)} (echt ${(Math.tan(MAXST)/WB).toFixed(4)}) · Grip ${kal.grip.toFixed(0)} (echt ${GRIP})\nBremse ${kal.brk[b].toFixed(0)} · Anfahren ${kal.acc[0].toFixed(0)} · Schlupf ${(car.slip*57.3).toFixed(1)}°\nLinie: Versatz → ${pl.d.toFixed(1)} · Präzision ±${ai.praez.toFixed(2)} · Sicherheitsabstand ${(m.sicher+1.5*ai.praez).toFixed(2)} Studs\nIdeallinie spart ${stats.gewinn.toFixed(2)} s gegenüber der rundesten Linie`}
+ $('w-eng').textContent=stats.eng==null?'–':`${stats.eng.toFixed(2).replace('.',',')} Studs ≈ ${Math.round(stats.eng*28)} cm`;
+ $('w-kol').textContent=stats.kol;$('w-tempo').textContent=stats.tempoT?kmh(stats.tempoSum/stats.tempoT)+' km/h':'–';$('w-aus').textContent=stats.aus;$('w-brems').textContent=stats.brems}
+
+// ================= Kamera + Eingaben =================
+function kamera(dt){if(karteOffen){cam.z+=(cam.karteZ-cam.z)*Math.min(1,dt*8);cam.x+=(cam.mx-cam.x)*Math.min(1,dt*10);cam.y+=(cam.my-cam.y)*Math.min(1,dt*10)}
+ else{const zz=cssW/380*cam.fahrZoom,tx=car.x+Math.cos(car.h)*car.v*.45,ty=car.y+Math.sin(car.h)*car.v*.45;cam.z+=(zz-cam.z)*Math.min(1,dt*4);cam.x+=(tx-cam.x)*Math.min(1,dt*5);cam.y+=(ty-cam.y)*Math.min(1,dt*5)}}
+const welt2=(cx,cy)=>{const r=cv.getBoundingClientRect();return[cam.x+(cx-r.left-cssW/2)/cam.z,cam.y+(cy-r.top-cssH/2)/cam.z]};
+const tasten=new Set();let druck=null;const zeiger=new Map();let pinch=null;
+cv.addEventListener('pointerdown',e=>{cv.focus();cv.setPointerCapture(e.pointerId);zeiger.set(e.pointerId,[e.clientX,e.clientY]);if(zeiger.size===2){const[a,b]=[...zeiger.values()];pinch={d:hyp(a[0]-b[0],a[1]-b[1]),z:karteOffen?cam.karteZ:cam.fahrZoom};druck&&(druck.bewegt=true)}else druck={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,bewegt:false,shift:e.shiftKey}});
+cv.addEventListener('pointermove',e=>{if(!zeiger.has(e.pointerId))return;zeiger.set(e.pointerId,[e.clientX,e.clientY]);
+ if(pinch&&zeiger.size===2){const[a,b]=[...zeiger.values()],f=hyp(a[0]-b[0],a[1]-b[1])/pinch.d;if(karteOffen)cam.karteZ=clamp(pinch.z*f,.2,8);else cam.fahrZoom=clamp(pinch.z*f,.4,3);return}
+ if(!druck)return;if(hyp(e.clientX-druck.x,e.clientY-druck.y)>6)druck.bewegt=true;if(druck.bewegt&&karteOffen){cam.mx-=(e.clientX-druck.lx)/cam.z;cam.my-=(e.clientY-druck.ly)/cam.z;cam.x=cam.mx;cam.y=cam.my}druck.lx=e.clientX;druck.ly=e.clientY});
+const hoch=e=>{zeiger.delete(e.pointerId);if(zeiger.size<2)pinch=null;if(!druck||zeiger.size)return;
+ if(!druck.bewegt){const wp=D3&&!karteOffen?bildZu3d(druck.x,druck.y):welt2(druck.x,druck.y);if(!wp){druck=null;return}const[wx,wy]=wp;if(karteOffen)waehle(wx,wy,druck.shift);else{const i=cones.findIndex(c=>!c.weg&&hyp(c.x-wx,c.y-wy)<8);if(i>=0)cones.splice(i,1);else cones.push({x:wx,y:wy,weg:false})}}druck=null};
+cv.addEventListener('pointerup',hoch);cv.addEventListener('pointercancel',e=>{zeiger.delete(e.pointerId);druck=null;pinch=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();const f=Math.exp(-e.deltaY*.0015);if(karteOffen)cam.karteZ=clamp(cam.karteZ*f,.2,8);else cam.fahrZoom=clamp(cam.fahrZoom*f,.4,3)},{passive:false});
+addEventListener('keydown',e=>{if(e.key.toLowerCase()==='c'&&D3&&e.target.tagName!=='INPUT')D3.blick=D3.blick==='folgen'?'oben':'folgen'});
+const FAHR={w:'v',arrowup:'v',s:'r',arrowdown:'r',a:'l',arrowleft:'l',d:'h',arrowright:'h'};
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;const k=e.key.toLowerCase();
+ if(k==='m'){karteOffen?karteZu():karteAuf();return}if(k==='escape'&&karteOffen){karteZu();return}
+ if(k==='1'||k==='2'||k==='3'){setzeModus(['chill','normal','rennen'][+k-1]);return}if(k==='k'){debugAn=!debugAn;$('o-debug').checked=debugAn;return}
+ if(FAHR[k]&&!karteOffen){if(k.startsWith('arrow'))e.preventDefault();tasten.add(FAHR[k]);if(aktiv){stop('Manuell übernommen');$('o-test').checked=opt.test=false}}});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(FAHR[k])tasten.delete(FAHR[k])});
+$('karteB').onclick=karteAuf;$('zuB').onclick=karteZu;$('los').onclick=losfahren;$('stopB').onclick=()=>{stop('Autopilot aus');$('o-test').checked=opt.test=false};
+for(const k of Object.keys(MODI))$('m-'+k).onclick=()=>setzeModus(k);
+$('mehrB').onclick=()=>{mehrfach=!mehrfach;$('mehrB').textContent=mehrfach?'Mehrere: An':'Mehrere: Aus';$('mehrB').style.background=mehrfach?'#2f6fe4':''};
+$('leerB').onclick=()=>{stopps=[];naechsterStopp=0;$('hinweis').textContent='Ziele gelöscht. Tippe auf ein neues Ziel.'};
+$('autoB').onclick=()=>{cam.mx=car.x;cam.my=car.y;cam.karteZ=Math.max(cam.karteZ,1.2)};
+for(const k of Object.keys(opt)){const el=$('o-'+k);el.checked=opt[k];el.onchange=()=>{opt[k]=el.checked;if(k==='leute'&&!el.checked)leute=[];if(k==='debug')debugAn=el.checked;if(k==='test'&&el.checked){testTimer=.3}}}
+
+// ================= 3D-Ansicht (wie im Spiel: Kamera hinter dem Auto) =================
+let D3=null;
+function init3d(){
+ if(!window.THREE)return;const T=THREE;
+ try{
+ const cv3=$('cv3'),ren=new T.WebGLRenderer({canvas:cv3,antialias:true});ren.shadowMap.enabled=true;ren.shadowMap.type=T.PCFSoftShadowMap;
+ const sc=new T.Scene(),himmel=new T.Color(0xa9d8f5);sc.background=himmel;sc.fog=new T.Fog(0xa9d8f5,260,950);
+ const camera=new T.PerspectiveCamera(58,1,.5,2200);
+ sc.add(new T.HemisphereLight(0xdcecff,0x4f6a33,.55));
+ const sonne=new T.DirectionalLight(0xfff1d6,.75);sonne.castShadow=true;sonne.shadow.mapSize.set(2048,2048);const sk=sonne.shadow.camera;sk.left=-140;sk.right=140;sk.top=140;sk.bottom=-140;sk.near=10;sk.far=600;sonne.shadow.bias=-.0006;sc.add(sonne,sonne.target);
+ const mat=(c,o={})=>new T.MeshLambertMaterial({color:c,...o});
+ // Gelände mit Farben: Gras, Gehweg-Blöcke, Parks
+ const NX=200,NY=138,tg=new T.PlaneGeometry(W,H,NX,NY);tg.rotateX(-Math.PI/2);tg.translate(W/2,0,H/2);
+ const pos=tg.attributes.position,farben=new Float32Array(pos.count*3),cG=new T.Color(0x7aa560),cB=new T.Color(0xb3ada2),cP=new T.Color(0x5f9a4c),cS=new T.Color(0xd9c98f),tmp=new T.Color();
+ for(let i=0;i<pos.count;i++){const x=pos.getX(i),y=pos.getZ(i);pos.setY(i,hoehe(x,y)-.05);let c=cG;
+  const bc=XS.findIndex((v,k)=>k<4&&x>=v&&x<XS[k+1]),br=YS.findIndex((v,k)=>k<3&&y>=v&&y<YS[k+1]);if(bc>=0&&br>=0)c=PARKS.has(bc+','+br)?cP:cB;
+  const e=((x-SEE.x)/(SEE.rx+16))**2+((y-SEE.y)/(SEE.ry+14))**2;if(e<1.3)c=e<1?cS:cG;
+  tmp.copy(c).offsetHSL(0,0,(Math.sin(x*.37)*Math.cos(y*.41))*.012);farben.set([tmp.r,tmp.g,tmp.b],i*3)}
+ tg.setAttribute('color',new T.BufferAttribute(farben,3));tg.computeVertexNormals();
+ const boden=new T.Mesh(tg,new T.MeshLambertMaterial({vertexColors:true}));boden.receiveShadow=true;sc.add(boden);
+ const wasser=new T.Mesh(new T.CircleGeometry(1,48),new T.MeshPhongMaterial({color:0x2f7fc1,shininess:90,transparent:true,opacity:.9}));wasser.rotation.x=-Math.PI/2;wasser.scale.set(SEE.rx,SEE.ry,1);wasser.position.set(SEE.x,hoehe(SEE.x,SEE.y)+.25,SEE.y);sc.add(wasser);
+ // Straßen als Bänder, die dem Gelände folgen (Steigung und Querneigung inklusive)
+ function band(ax,ay,bx,by,halb,hoch,step,verl){const len=hyp(bx-ax,by-ay),dx=(bx-ax)/len,dy=(by-ay)/len,nx=-dy,ny=dx,n=Math.max(2,Math.ceil((len+2*verl)/step)+1),p=[],idx=[];
+  for(let i=0;i<n;i++){const t=-verl+(len+2*verl)*i/(n-1),cx=ax+dx*t,cy=ay+dy*t;for(const sd of[-1,1]){const x=cx+nx*halb*sd,y=cy+ny*halb*sd;p.push(x,hoehe(x,y)+hoch,y)}if(i){const k=i*2;idx.push(k-2,k-1,k,k-1,k+1,k)}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(idx);g.computeVertexNormals();return g}
+ const geh=mat(0xa7a197,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),asph=mat(0x3a3d43,{polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),gelb=new T.MeshBasicMaterial({color:0xe9c94a,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6});
+ for(const s of SEGS){for(const[h0,m0,v0]of[[ROAD+SIDE,geh,ROAD+SIDE],[ROAD,asph,ROAD]]){const me=new T.Mesh(band(s.ax,s.ay,s.bx,s.by,h0,m0===geh?.06:.12,4,v0),m0);me.receiveShadow=true;sc.add(me)}
+  const a=s.a<20?26:4,b=s.b<20?26:4,dx=(s.bx-s.ax)/s.len,dy=(s.by-s.ay)/s.len;for(let t=a;t<s.len-b-6;t+=14){const x0=s.ax+dx*t,y0=s.ay+dy*t;sc.add(new T.Mesh(band(x0,y0,x0+dx*7,y0+dy*7,.45,.18,7,0),gelb))}}
+ // Häuser mit Fenstern
+ const fc=document.createElement('canvas');fc.width=64;fc.height=64;const fx=fc.getContext('2d');fx.fillStyle='#fff';fx.fillRect(0,0,64,64);fx.fillStyle='#6d7f93';for(let i=0;i<2;i++)for(let j=0;j<2;j++)fx.fillRect(8+i*32,8+j*32,18,20);
+ const ftex=new T.CanvasTexture(fc);ftex.wrapS=ftex.wrapT=T.RepeatWrapping;
+ for(const b of HAEUSER){let zmin=1e9;for(const[x,y]of[[b.x,b.y],[b.x+b.w,b.y],[b.x,b.y+b.h],[b.x+b.w,b.y+b.h]])zmin=Math.min(zmin,hoehe(x,y));const hh=14+b.hoch*4.5;
+  const seite=new T.MeshLambertMaterial({color:b.f,map:ftex.clone()});seite.map.needsUpdate=true;seite.map.repeat.set(Math.max(1,Math.round(b.w/14)),Math.max(1,Math.round(hh/9)));
+  const seite2=seite.clone();seite2.map=ftex.clone();seite2.map.needsUpdate=true;seite2.map.repeat.set(Math.max(1,Math.round(b.h/14)),Math.max(1,Math.round(hh/9)));
+  const dach=mat(new T.Color(b.f).multiplyScalar(.72).getHex());
+  const me=new T.Mesh(new T.BoxGeometry(b.w,hh+4,b.h),[seite2,seite2,dach,dach,seite,seite]);me.position.set(b.x+b.w/2,zmin-4+(hh+4)/2,b.y+b.h/2);me.castShadow=me.receiveShadow=true;sc.add(me)}
+ // Bäume (Instanzen)
+ const stamm=new T.InstancedMesh(new T.CylinderGeometry(.7,1,5,6),mat(0x6b4a2b),BAEUME.length),krone=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),mat(0x3d8a3f),BAEUME.length),M4=new T.Matrix4();
+ BAEUME.forEach(([x,y,r],i)=>{const z=hoehe(x,y);M4.makeTranslation(x,z+2.5,y);stamm.setMatrixAt(i,M4);M4.makeScale(r*.75,r*.9,r*.75).setPosition(x,z+4+r*.7,y);krone.setMatrixAt(i,M4)});krone.castShadow=stamm.castShadow=true;sc.add(stamm,krone);
+ // Autos
+ const radG=new T.CylinderGeometry(1.3,1.3,1.1,14);radG.rotateX(Math.PI/2);const radM=mat(0x161616),glasM=mat(0x1b2430),lichtV=new T.MeshBasicMaterial({color:0xfff6c8}),lichtH=new T.MeshBasicMaterial({color:0xff2a2a});
+ function autoMesh(farbe){const g=new T.Group(),k=new T.Group();g.add(k);const kar=new T.Mesh(new T.BoxGeometry(CL,2.4,CW),mat(farbe));kar.position.y=2;const kab=new T.Mesh(new T.BoxGeometry(CL*.48,1.9,CW*.86),glasM);kab.position.set(-.6,4,0);const dach=new T.Mesh(new T.BoxGeometry(CL*.42,.35,CW*.8),mat(farbe));dach.position.set(-.6,5.05,0);
+  k.add(kar,kab,dach);for(const sz of[-1,1]){const l=new T.Mesh(new T.BoxGeometry(.3,.6,1.2),lichtV);l.position.set(CL/2+.05,2.3,sz*(CW/2-1));const r=new T.Mesh(new T.BoxGeometry(.3,.6,1.2),lichtH);r.position.set(-CL/2-.05,2.3,sz*(CW/2-1));k.add(l,r)}
+  const raeder=[];for(const[x,z]of[[CL*.3,-CW/2],[CL*.3,CW/2],[-CL*.3,-CW/2],[-CL*.3,CW/2]]){const r=new T.Mesh(radG,radM);r.position.set(x,1.3,z);g.add(r);raeder.push(r)}
+  g.traverse(o=>{if(o.isMesh)o.castShadow=true});g.userData={k,raeder,kar};return g}
+ const up=new T.Vector3(),fw=new T.Vector3(),rt=new T.Vector3(),MB=new T.Matrix4();
+ function stelle(o,x,y,h,z,extra){const e=1.5,gx=(hoehe(x+e,y)-hoehe(x-e,y))/(2*e),gy=(hoehe(x,y+e)-hoehe(x,y-e))/(2*e);up.set(-gx,1,-gy).normalize();fw.set(Math.cos(h),0,Math.sin(h));fw.addScaledVector(up,-fw.dot(up)).normalize();rt.crossVectors(fw,up);MB.makeBasis(fw,up,rt);o.quaternion.setFromRotationMatrix(MB);o.position.set(x,z??hoehe(x,y),y);if(extra)o.rotateZ(extra)}
+ for(const p of GEPARKT){const a=autoMesh(new T.Color(p.f).getHex());stelle(a,p.x,p.y,p.h);sc.add(a)}
+ const vk=verkehr.map(t=>{const a=autoMesh(new T.Color(t.f).getHex());sc.add(a);return a});
+ const ich=autoMesh(0xe1251b);sc.add(ich);
+ // Personen, Hütchen (Pools)
+ const leuteM=[],conesM=[];
+ const person=f=>{const g=new T.Group(),k=new T.Mesh(new T.CylinderGeometry(.9,1,3.2,8),mat(f)),kopf=new T.Mesh(new T.SphereGeometry(.85,10,8),mat(0xf1c27d));k.position.y=1.6;kopf.position.y=3.9;g.add(k,kopf);g.traverse(o=>{if(o.isMesh)o.castShadow=true});sc.add(g);return g};
+ const kegel=()=>{const g=new T.Mesh(new T.ConeGeometry(CONE_R*.8,4,12),mat(0xff7a00));g.castShadow=true;sc.add(g);return g};
+ // Linien: Route, Planer-Kandidaten, gewählte Linie, Scan-Kreis
+ const routeM=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0xe1251b,transparent:true,opacity:.55,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8,depthWrite:false}));sc.add(routeM);let routeVon=null;
+ const MAXK=60*40,kandG=new T.BufferGeometry();kandG.setAttribute('position',new T.BufferAttribute(new Float32Array(MAXK*6),3));kandG.setAttribute('color',new T.BufferAttribute(new Float32Array(MAXK*6),3));
+ const kandL=new T.LineSegments(kandG,new T.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.75,depthWrite:false}));sc.add(kandL);
+ const wahlM=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({color:0x22d3ee,polygonOffset:true,polygonOffsetFactor:-5,polygonOffsetUnits:-10,depthWrite:false}));sc.add(wahlM);
+ const ringG=new T.BufferGeometry();ringG.setAttribute('position',new T.BufferAttribute(new Float32Array(97*3),3));const ring=new T.Line(ringG,new T.LineDashedMaterial({color:0x22d3ee,dashSize:6,gapSize:5,transparent:true,opacity:.7}));sc.add(ring);
+ const markBox=[];const markM=new T.MeshBasicMaterial({color:0xff3b3b,wireframe:true});
+ const stoppM=[];
+ function streifen(xs,ys,breite,hoch){const n=xs.length,p=new Float32Array(n*6),idx=[];for(let i=0;i<n;i++){const a=Math.max(i-1,0),b=Math.min(i+1,n-1),tx=xs[b]-xs[a],ty=ys[b]-ys[a],l=hyp(tx,ty)||1,nx=-ty/l*breite/2,ny=tx/l*breite/2;
+   p.set([xs[i]+nx,hoehe(xs[i]+nx,ys[i]+ny)+hoch,ys[i]+ny,xs[i]-nx,hoehe(xs[i]-nx,ys[i]-ny)+hoch,ys[i]-ny],i*6);if(i)idx.push(i*2-2,i*2-1,i*2,i*2-1,i*2+1,i*2)}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(p,3));g.setIndex(idx);return g}
+ const kamPos=new T.Vector3(car.x-40,hoehe(car.x,car.y)+20,car.y),kamZiel=new T.Vector3(car.x,0,car.y),ray=new T.Raycaster(),ndc=new T.Vector2();
+ D3={T,ren,sc,camera,cv3,sonne,ich,vk,leuteM,conesM,person,kegel,routeM,kandG,kandL,wahlM,ringG,ring,markBox,markM,stoppM,streifen,stelle,kamPos,kamZiel,ray,ndc,boden,MAXK,getRoute:()=>routeVon,setRoute:r=>routeVon=r,blick:'folgen'};
+ }catch(e){D3=null;console.warn('3D aus:',e)}
+}
+function zeichne3d(dt){
+ const d=D3,T=d.T,md=MODI[modus];
+ const w=Math.round(cssW*dpr),h=Math.round(cssH*dpr);if(d.cv3.width!==w||d.cv3.height!==h){d.ren.setPixelRatio(dpr);d.ren.setSize(cssW,cssH,false);d.camera.aspect=cssW/cssH;d.camera.updateProjectionMatrix()}
+ // Spielerauto: Federung neigt die Karosserie leicht in Kurven/beim Bremsen
+ d.ich.userData.kar.material.color.set(md.farbe);
+ d.stelle(d.ich,car.x,car.y,car.h,car.air?car.z:null);const k=d.ich.userData.k;k.rotation.x=clamp(-car.v*car.om*.0016,-.07,.07);k.rotation.z=clamp((mess.aG||0)*-.0011,-.05,.05);
+ d.ich.userData.raeder[0].rotation.y=d.ich.userData.raeder[1].rotation.y=-car.delta;
+ d.vk.forEach((m3,i)=>{const t=verkehr[i];m3.visible=!!t&&opt.verkehr;if(t)d.stelle(m3,t.x,t.y,t.hd??t.h)});
+ while(d.leuteM.length<leute.length)d.leuteM.push(d.person(['#f59e0b','#a78bfa','#f472b6','#34d399','#60a5fa'][d.leuteM.length%5]));
+ d.leuteM.forEach((g,i)=>{const p=leute[i];g.visible=!!p;if(p){g.position.set(p.x,hoehe(p.x,p.y),p.y);g.rotation.set(p.hit?Math.PI/2:0,-Math.atan2(p.vy,p.vx),0)}});
+ while(d.conesM.length<cones.length)d.conesM.push(d.kegel());
+ d.conesM.forEach((g,i)=>{const c=cones[i];g.visible=!!c&&(!c.weg||c.a>0);if(c){g.position.set(c.x,hoehe(c.x,c.y)+2,c.y);g.rotation.z=c.weg?(1.4-c.a)*2:0}});
+ // Route + Planer
+ const zeig=aktiv&&R;d.routeM.visible=d.kandL.visible=d.wahlM.visible=d.ring.visible=!!zeig;
+ if(zeig){if(d.getRoute()!==R){d.routeM.geometry.dispose();d.routeM.geometry=d.streifen(R.px,R.py,2.2,.3);d.setRoute(R)}d.routeM.material.color.set(md.farbe);
+  const pk=d.kandG.attributes.position.array,ck=d.kandG.attributes.color.array;let n=0;
+  if(opt.planer){for(const kd of pl.kand){if(kd.gewaehlt||!kd.pts)continue;const[r,g,b]=!kd.ok?[.4,.4,.4]:kd.blockiert?[1,.3,.3]:[.95,.95,.95];for(let i=2;i<kd.pts.length&&n<d.MAXK;i+=2){const x0=kd.pts[i-2],y0=kd.pts[i-1],x1=kd.pts[i],y1=kd.pts[i+1];pk.set([x0,hoehe(x0,y0)+.6,y0,x1,hoehe(x1,y1)+.6,y1],n*6);ck.set([r,g,b,r,g,b],n*6);n++}}}
+  d.kandG.setDrawRange(0,n*2);d.kandG.attributes.position.needsUpdate=d.kandG.attributes.color.needsUpdate=true;
+  const gw=pl.kand.find(q=>q.gewaehlt);if(gw&&opt.planer){const xs=[],ys=[];for(let i=0;i<gw.pts.length;i+=2){xs.push(gw.pts[i]);ys.push(gw.pts[i+1])}d.wahlM.geometry.dispose();d.wahlM.geometry=d.streifen(xs,ys,1.4,.45);d.wahlM.visible=true}else d.wahlM.visible=false;
+  const rp=d.ringG.attributes.position.array,rr=pl.scanR||100;for(let i=0;i<=96;i++){const a=i/96*Math.PI*2,x=car.x+Math.cos(a)*rr,y=car.y+Math.sin(a)*rr;rp.set([x,hoehe(x,y)+1,y],i*3)}d.ringG.attributes.position.needsUpdate=true;d.ring.computeLineDistances();d.ring.visible=opt.planer;
+ }
+ // rot markiert: was die KI gerade wirklich beeinflusst
+ const rel=zeig&&opt.planer&&pl.scan?pl.scan.filter(o=>pl.relevant&&pl.relevant.has(o.ref)):[];
+ while(d.markBox.length<rel.length){const b=new T.Mesh(new T.BoxGeometry(1,1,1),d.markM);d.sc.add(b);d.markBox.push(b)}
+ d.markBox.forEach((b,i)=>{const o=rel[i];b.visible=!!o;if(o){const big=o.b?[CL+1.5,6.5,CW+1.5]:[o.r*2+1.5,o.k==='p'?5.5:5,o.r*2+1.5];b.scale.set(...big);b.position.set(o.x,hoehe(o.x,o.y)+big[1]/2,o.y);b.rotation.set(0,o.b?-Math.atan2(o.b.s,o.b.c):0,0)}});
+ // Ziel/Stopps als Lichtsäulen
+ const sp=stopps.slice(naechsterStopp);while(d.stoppM.length<sp.length){const g=new T.Mesh(new T.CylinderGeometry(2.4,2.4,60,16,1,true),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.35,depthWrite:false,side:T.DoubleSide}));d.sc.add(g);d.stoppM.push(g)}
+ d.stoppM.forEach((g,i)=>{const p=sp[i];g.visible=!!p;if(p){g.position.set(p[0],hoehe(p[0],p[1])+30,p[1]);g.material.color.set(md.farbe)}});
+ // Kamera hinter dem Auto
+ const fx=Math.cos(car.h),fy=Math.sin(car.h),zA=car.air?car.z:hoehe(car.x,car.y);
+ let dist,hoch;if(d.blick==='folgen'){dist=(30+Math.abs(car.v)*.12)/cam.fahrZoom;hoch=11/cam.fahrZoom+3}else{dist=70/cam.fahrZoom;hoch=95/cam.fahrZoom}
+ const wx=car.x-fx*dist,wy=car.y-fy*dist,wz=Math.max(zA,hoehe(wx,wy))+hoch;const f=Math.min(1,dt*(d.blick==='folgen'?4:3));
+ d.kamPos.x+=(wx-d.kamPos.x)*f;d.kamPos.z+=(wy-d.kamPos.z)*f;d.kamPos.y+=(wz-d.kamPos.y)*f;
+ d.kamZiel.set(car.x+fx*14,zA+3,car.y+fy*14);d.camera.position.copy(d.kamPos);d.camera.lookAt(d.kamZiel);
+ d.sonne.position.set(car.x-120,zA+260,car.y-80);d.sonne.target.position.set(car.x,zA,car.y);d.sonne.target.updateMatrixWorld();
+ d.ren.render(d.sc,d.camera)}
+// Klick in 3D -> Punkt auf dem Gelände
+function bildZu3d(cx,cy){const d=D3,r=d.cv3.getBoundingClientRect();d.ndc.set((cx-r.left)/r.width*2-1,-((cy-r.top)/r.height)*2+1);d.ray.setFromCamera(d.ndc,d.camera);const t=d.ray.intersectObject(d.boden)[0];return t?[t.point.x,t.point.z]:null}
+
+// ================= Schleife =================
+let zaehler=0;
+function schritt(dt){welt(dt);zaehler++;if(zaehler%2===0){if(aktiv&&R)fahre(dt*2);else if(!aktiv){car.thr=tasten.has('v')?1:tasten.has('r')?-1:0;car.steer=(tasten.has('h')?1:0)-(tasten.has('l')?1:0)}}physik(car,dt)}
+let letzte=performance.now(),akku=0;
+function loop(t){const dt=Math.min(.05,(t-letzte)/1000);letzte=t;akku+=dt*(opt.zeitlupe?.3:1);while(akku>=1/120){schritt(1/120);akku-=1/120}kamera(dt);if(D3&&!karteOffen){if(!cv.dataset.leer){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,cv.width,cv.height);cv.dataset.leer=1}zeichne3d(dt)}else{delete cv.dataset.leer;zeichne()}anzeige();requestAnimationFrame(loop)}
+window.autopilotTest=(sek,m)=>{if(m){modus=m;zeigeModus()}opt.test=true;const vor={...stats,typ:{...stats.typ}};let n=Math.round(sek*120);while(n--)schritt(1/120);
+ return{kol:stats.kol-vor.kol,typ:Object.fromEntries(Object.keys(stats.typ).map(k=>[k,stats.typ[k]-vor.typ[k]])),eng:stats.eng&&+stats.eng.toFixed(3),aus:stats.aus-vor.aus,brems:stats.brems-vor.brems,ankunft:stats.ankunft-vor.ankunft,spruenge:stats.spruenge-vor.spruenge,tempo:stats.tempoT?+(stats.tempoSum/stats.tempoT).toFixed(1):0,grip:+kal.grip.toFixed(1),praez:+ai.praez.toFixed(3),gewinn:+stats.gewinn.toFixed(2)}};
+window.__obs=()=>({car:{x:car.x,y:car.y,h:car.h,v:car.v},R0:R&&[R.px[0],R.py[0],R.px[R.n-1],R.py[R.n-1]],obs:hindernisse().filter(o=>hyp(o.x-car.x,o.y-car.y)<60).map(o=>({k:o.k,x:o.x,y:o.y,vx:o.vx,vy:o.vy,h:o.b&&Math.atan2(o.b.s,o.b.c)})),kand:pl.kand.filter(k=>k.ok).map(k=>[k.d,+k.Lt.toFixed(1),+k.vErl.toFixed(1),k.grund,+k.kosten.toFixed(1)])});
+window.__st=()=>({grund:ai.grund,v:car.v,aktiv,d:pl.d,vErl:pl.vErl,praez:ai.praez,x:car.x,y:car.y,rest:ai.rest,Lt:pl.Lt});
+// Testszenarien (nur für Tests): feste Lage, feste Hindernisse, misst alles
+window.szenario=(name,mod,ohneRegel)=>{
+ const alt={verkehr,leute,cones,opt:{...opt},kuppe:MODI[mod].kuppe};modus=mod;neuAuto();cones=[];leute=[];verkehr=[];opt.test=false;opt.leute=false;opt.verkehr=true;gesperrt.clear();
+ if(ohneRegel)MODI[mod].kuppe=-50;
+ const setz=(x,y,h,ziel)=>{car.x=x;car.y=y;car.h=h;car.z=hoehe(x,y);stopps=[ziel];naechsterStopp=0;losfahren()};
+ const L=LANE;let pruef=()=>true,info={};
+ if(name==='kuppe')setz(110,420+L,0,[1490,420+L]);
+ if(name==='bergab')setz(330,182,Math.atan2(150-182,1),[150,330]); // Bergstraße hinunter (Ziel am Hangfuß)
+ if(name==='bergauf')setz(150,330,-.1,[380,160]);
+ if(name==='slalom'){setz(1110+L,440,Math.PI/2,[1110+L,700]);for(const[y,o]of[[520,-3],[580,4],[640,-3]])cones.push({x:1100+L+o,y,weg:false})}
+ if(name==='luecke'){setz(420-L,140,Math.PI/2,[420-L,410]);const sp=+(window.__spalt??.3),a=420-L-CW/2-sp,b=420-L+CW/2+sp;for(const x of[a-CW/2,b+CW/2,b+CW*1.5,b+CW*2.5])GEPARKT.push({x,y:280,h:Math.PI/2,f:'#64748b',test:1})}
+ if(name==='dicht'){setz(780,720-L,0,[1080,720-L]);for(let k=-ROAD+2;k<=ROAD-2;k+=4.5)cones.push({x:930,y:720+k,weg:false})}
+ if(name==='person'){setz(450,1000-L,0,[740,1000-L]);leute=[{x:600,y:1000-ROAD-SIDE+1,vx:0,vy:9,weg:0,ziel:2*(ROAD+SIDE),hit:false,f:'#f59e0b'}];opt.leute=true}
+ if(name==='kreuzung'){setz(440,720-L,0,[740,720-L]);const t={e:SEGS.findIndex(s=>s.a===2&&s.b===7),dir:1,t:.55,vSoll:40,v:40,x:0,y:0,h:0,vx:0,vy:0,hd:null,f:'#3b82f6'};verkehrPos(t);naechsteWahl(t);t.ne={e:SEGS.findIndex(s=>s.a===7&&s.b===12),dir:1};verkehr=[t]}
+ if(name==='hangstopp'){setz(1100+L,130,Math.PI/2,[1100+L,300])}
+ const vor={...stats,typ:{...stats.typ}};stats.eng=null;let t=0,vmaxK=0,steh=0,umw=0,vmin=1e9;const x0=car.x;
+ const spur=[];while(t<60&&aktiv){schritt(1/120);t+=1/120;if(window.__trace&&Math.abs(t%1)<1/120)spur.push([Math.round(t),Math.round(car.x),Math.round(car.y),+car.v.toFixed(0),ai.grund,R&&Math.round(R.L),pl.d]);if(car.x>900&&car.x<960&&name==='kuppe')vmaxK=Math.max(vmaxK,car.v);if(t>3)vmin=Math.min(vmin,car.v)}
+ const zielP=stopps.length?stopps[stopps.length-1]:null;
+ const r={name,mod,ankunft:!aktiv,zeit:+t.toFixed(1),kol:stats.kol-vor.kol,typ:Object.fromEntries(Object.keys(stats.typ).map(k=>[k,stats.typ[k]-vor.typ[k]]).filter(e=>e[1])),eng:stats.eng==null?null:+stats.eng.toFixed(3),spruenge:stats.spruenge-vor.spruenge,umleit:gesperrt.size,vKuppe:+vmaxK.toFixed(1),vmin:+vmin.toFixed(1),grund:ai.grund,spur:window.__trace?spur:undefined};
+ for(let i=GEPARKT.length-1;i>=0;i--)if(GEPARKT[i].test)GEPARKT.splice(i,1);
+ verkehr=alt.verkehr;leute=alt.leute;cones=alt.cones;Object.assign(opt,alt.opt);MODI[mod].kuppe=alt.kuppe;if(aktiv)stop('Test');return r};
+window.__eval=c=>eval(c);
+window.autopilotReset=()=>{for(const k of['kol','aus','brems','tempoSum','tempoT','ankunft','spruenge'])stats[k]=0;stats.eng=null;for(const k in stats.typ)stats.typ[k]=0};
+neuKal();neuAuto();neuVerkehr();zeigeModus();groesse();init3d();if(D3)spiel.classList.add('d3');cam.x=car.x;cam.y=car.y;cam.z=cssW/380;requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
