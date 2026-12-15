@@ -59,7 +59,7 @@ Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat. **A-Chassis** 
 Er braucht nur einen **VehicleSeat** und stellt sich selbst auf das Auto ein:
 - **Größe** misst er aus dem Modell (Länge, Breite, Front, Heck)
 - **Lenkung, Beschleunigung, Bremse, Grip** lernt er in den ersten Sekunden der Fahrt und immer weiter. Am Anfang fährt er vorsichtiger
-- **Höchsttempo:** nimmt `MaxSpeed` vom Sitz. Fehlt das oder ist es zu niedrig (z. B. A-Chassis), merkt er, dass das Auto mehr kann, und hebt die Grenze selbst an. Fest vorgeben: Attribut `AutopilotMaxTempo` am Auto oder Sitz
+- **Höchsttempo:** nimmt `MaxSpeed` vom Sitz. Ist es 0 (A-Chassis), startet er mit `START_MAX_TEMPO` (160 Studs/s); kann das Auto mehr, hebt er die Grenze selbst an. Fest vorgeben: Attribut `AutopilotMaxTempo` am Auto oder Sitz
 - **Andere Schwerkraft** im Spiel (`workspace.Gravity`) rechnet er mit ein
 - **Schwaches Gerät:** braucht die Planung zu lange, plant er automatisch seltener statt zu ruckeln
 - **Schnell gefahren:** je schneller, desto mehr Abstand beim Vorbeifahren
@@ -68,6 +68,15 @@ Damit es klappt:
 - Das Auto muss dem Fahrer gehören (Netzwerk-Besitzer = Fahrer). Das ist in Roblox Standard. Setzt dein Server-Skript `SetNetworkOwner(nil)`, reagiert das Auto nicht auf den Autopiloten
 - Eigenes Fahrskript statt Sitz-Steuerung: Gas und Lenkung aus den Sitz-Attributen `AutopilotGas` und `AutopilotLenkung` lesen (siehe unten)
 - Lenkt das Auto sehr anders als normal (z. B. Panzerlenkung), hilft `AutopilotLenkwinkel` (Grad) und `AutopilotRadstand` am Auto
+
+## Anlernen beim Losfahren
+Mit einem Automodell, das er noch nicht kennt (`AUTO_KALIBRIEREN = true`), lernt er in den ersten Sekunden aktiv. Das passiert nur auf freier, gerader, ebener Strecke, sonst fährt er normal und macht später weiter:
+1. **Slalom:** kleine Schlangenlinien in der eigenen Spur (höchstens etwa 2 Studs neben seiner Linie, bei Tempo kleinere Ausschläge). Jeder Bogen wird gehalten, bis die Kurve des Autos eingeschwungen ist, dann zählt die Probe. In jedem Tempobereich (25 Studs/s) bleibt er, bis 40 Proben da sind, sonst Vollgas, dabei misst er die Beschleunigung.
+2. **Bremstest:** einmal voll bremsen, bis 40 % Tempo weg sind (nur wenn hinter ihm frei ist).
+
+Die Statusleiste zeigt „Anlernen: Slalom · Bereich 2/5“, danach „Auto angelernt“. Nach spätestens `KALIB_MAX_ZEIT` (25 s) ist Schluss.
+Die Werte bleiben pro Automodell (Name) für die Sitzung und stehen als JSON im Attribut **`AutopilotKalibrierung`** am Auto. Tipp: im Studio-Test das Attribut am Auto kopieren und beim Modell in `ServerStorage` (oder wo es gespawnt wird) einfügen, dann ist jedes Auto dieses Typs sofort angelernt. Neu anlernen: Attribut löschen.
+**Grip** lernt er beim Slalom nicht bis zur Grenze (dafür müsste er rutschen). Er startet mit 80 Studs/s² und tastet sich in Kurven nach oben.
 
 ## A-Chassis
 A-Chassis liest `VehicleSeat.ThrottleFloat/SteerFloat` nicht, es liest nur die Tasten. Damit der Autopilot stufenlos fährt (kein Zappeln), im Auto-Modell das LocalScript **Drive** (unter `A-Chassis Tune` > `Plugins`/`A-Chassis Interface`) öffnen und in der Schleife, die jeden Frame läuft (`RunService.Stepped`/`Heartbeat`), **vor** `Steering()` einfügen:
@@ -88,7 +97,7 @@ Fehlt der Hook, zeigt die Statusleiste „A-Chassis: Hook im Drive-Skript fehlt�
 ## NPC-Verkehr
 Autos ohne VehicleSeat (NPC-Verkehr) findet er so:
 - Tag `AutopilotVerkehr` am Auto-Modell (oder an einem Part), oder
-- Ordner-Namen in `CONFIG.VERKEHR_ORDNER` eintragen, z. B. `{ "TrafficFolder" }`: jedes Model darin ist ein Auto
+- Ordner-Namen in `CONFIG.VERKEHR_ORDNER` (eingetragen: `TrafficFolder`, `more tarffic`, `VanishingTrafficFolder`): jedes Model darin ist ein Auto, Unterordner werden mit durchsucht
 
 Position: `PrimaryPart` des Modells (sonst das erste Part). Größe: vom PrimaryPart, wenn es die Karosserie ist, sonst aus dem Modell. Tempo: aus `AssemblyLinearVelocity`, oder gemessen aus der Bewegung, wenn der Verkehr per CFrame geschoben wird. Autos mehr als 15 Studs höher oder tiefer (Brücke, Tunnel) zählen nicht. Die Autos dürfen CanCollide aus haben; er sieht sie über die Liste, nicht per Strahl. Alle Strahlen nutzen `RespectCanCollide`: unsichtbare Trigger ohne Kollision sind weder Wand noch Boden.
 
