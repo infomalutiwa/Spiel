@@ -281,6 +281,9 @@ function plane(sAuto,d0,v,vW,m,eff,obs,m0){
  const marg=m.sicher+Math.min(ai.praez,.6),qG=eff.quer*.92,LtN=Math.max(14,v*.7);
  const scan=obs.filter(o=>hyp(o.x-car.x,o.y-car.y)<Hs+90+hyp(o.vx,o.vy)*4),nah=scan.filter(o=>{if(o.k!=='p')return true;const q=at(R,sAuto+Math.min(Hs,hyp(o.x-car.x,o.y-car.y))),tx=q.ny,ty=-q.nx;return Math.abs(o.vx*tx+o.vy*ty)>Math.abs(o.vx*ty-o.vy*tx)}) /* Personen längs der Fahrbahn wie Hindernisse; querende regelt das Zeitfenster */,nahP=scan.filter(o=>o.k==='p'),relevant=new Set();pl.scan=scan;pl.scanR=Hs+90;
  const dset=new Set([d0,0,pl.d]);for(let d=-28;d<=28;d+=2)dset.add(d);
+ // Lücken genau treffen: direkt neben jedem Auto/Hindernis voraus und genau mittig zwischen zweien (das 2er-Raster verfehlt enge Lücken)
+ const lu=[];if(!window.__ohneLuecke)for(const o of nah){const p=proj(R,o.x,o.y,ai.hint,60);if(p.s>sAuto-5&&p.s<sAuto+Hs&&p.d<40){const q=at(R,p.s);lu.push([p.s,(o.x-q.x)*q.nx+(o.y-q.y)*q.ny,o.b?CW/2:CONE_R])}}
+ lu.sort((a,b)=>a[0]-b[0]);const lu6=lu.slice(0,6);for(const[s1,o1,h1]of lu6){const w=CW/2+h1+.7;dset.add(o1-w);dset.add(o1+w);for(const[s2,o2]of lu6)if(o2>o1&&Math.abs(s2-s1)<60&&o2-o1<2*CW+8)dset.add((o1+o2)/2)}
  const kand=[];for(const d of dset){kand.push([d,LtN]);const dd=Math.abs(d-d0);if(dd>.5){const LtK=Math.max(6,Math.sqrt(6*dd*v*v/qG));if(LtK<LtN*.8)kand.push([d,LtK]);else if(LtK>LtN*1.2)kand.push([d,Math.min(LtK*1.15,Hs*.8)])}} // lange, sanfte Variante: zurück ohne Tempo zu verlieren
  let best=null;pl.kand=[];const hRest=pl.sH?Math.round(Math.max(0,pl.sH-(sAuto-(pl.sAt||0)))):0;
  const bewerte=(d,Lt,sH=0)=>{const pts=[],ssA=[];let ok=true,hitS=null,hitV=0,typ=null,minC=1e9,wer=null,nahster=null,perso=null;
@@ -430,7 +433,7 @@ function welt(dt){zeit+=dt;
   t.stau=t.v<1&&!seiteAuto?(t.stau||0)+dt:0;if(t.stau>3){t.stau=0;t.geist=zeit+2.5}
   t.v+=clamp(soll-t.v,-70*dt,22*dt);t.t+=t.v*dt/SEGS[t.e].len;
   if(t.t>=1){t.t=(t.t-1)*SEGS[t.e].len;t.e=t.ne.e;t.dir=t.ne.dir;t.t/=SEGS[t.e].len;t.offZ=0;naechsteWahl(t)}
-  t.off=(t.off||0)+clamp((t.offZ||0)-(t.off||0),-8*dt,8*dt);
+  t.off=(t.off||0)+clamp((t.offZ||t.spur||0)-(t.off||0),-8*dt,8*dt);
   verkehrPos(t);if(t.hd==null)t.hd=t.h;let dh=t.h-t.hd;dh=Math.atan2(Math.sin(dh),Math.cos(dh));t.hd+=dh*Math.min(1,dt*8)}
  if(opt.leute){leuteTimer-=dt;if(leuteTimer<=0&&leute.length<3){leuteTimer=5+Math.random()*5;let px,py;
    if(aktiv&&R){const q=at(R,proj(R,car.x,car.y,ai.hint,25).s+120+Math.random()*220);px=q.x;py=q.y}else{const a=Math.random()*6.28;px=car.x+Math.cos(a)*200;py=car.y+Math.sin(a)*200}
@@ -668,9 +671,11 @@ window.szenario=(name,mod,ohneRegel)=>{
  if(name==='dicht'){setz(780,720-L,0,[1080,720-L]);for(let k=-ROAD+2;k<=ROAD-2;k+=4.5)cones.push({x:930,y:720+k,weg:false})}
  if(name==='person'){setz(450,1000-L,0,[740,1000-L]);leute=[{x:600,y:1000-ROAD-SIDE+1,vx:0,vy:9,weg:0,ziel:2*(ROAD+SIDE),hit:false,f:'#f59e0b'}];opt.leute=true}
  if(name==='kreuzung'){setz(440,720-L,0,[740,720-L]);const t={e:SEGS.findIndex(s=>s.a===2&&s.b===7),dir:1,t:.55,vSoll:40,v:40,x:0,y:0,h:0,vx:0,vy:0,hd:null,f:'#3b82f6'};verkehrPos(t);naechsteWahl(t);t.ne={e:SEGS.findIndex(s=>s.a===7&&s.b===12),dir:1};verkehr=[t]}
+ if(name==='highway'){setz(110,420+L,0,[1490,420+L]);const segs=[5,6,7,8].map(a=>SEGS.findIndex(s=>s.a===a&&s.b===a+1)),fa=['#3b82f6','#f5f5f5','#16a34a','#facc15','#111827','#9333ea'];let i=0;
+  for(const[x,sp,v]of window.__hw||[[230,0,22],[300,-15,28],[380,0,25],[470,-15,20],[560,0,30],[620,-15,26],[700,0,24],[790,-15,22],[880,0,28],[1000,-15,25],[1080,0,20],[1180,-15,30],[1250,0,26],[1350,-15,22]]){const k=x<420?0:x<760?1:x<1100?2:3,e=segs[k],s=SEGS[e];const t={e,dir:1,t:(x-s.ax)/s.len,vSoll:v,v,off:sp,spur:sp,x:0,y:0,h:0,vx:0,vy:0,hd:null,f:fa[i++%6]};verkehrPos(t);naechsteWahl(t);if(segs[k+1]!=null)t.ne={e:segs[k+1],dir:1};verkehr.push(t)}}
  if(name==='hangstopp'){setz(1100+L,130,Math.PI/2,[1100+L,300])}
  const vor={...stats,typ:{...stats.typ}};stats.eng=null;let t=0,vmaxK=0,steh=0,umw=0,vmin=1e9;const x0=car.x;
- const spur=[];while(t<60&&aktiv){schritt(1/120);t+=1/120;if(window.__trace&&Math.abs(t%1)<1/120)spur.push([Math.round(t),Math.round(car.x),Math.round(car.y),+car.v.toFixed(0),ai.grund,R&&Math.round(R.L),pl.d]);if(car.x>900&&car.x<960&&name==='kuppe')vmaxK=Math.max(vmaxK,car.v);if(t>3)vmin=Math.min(vmin,car.v)}
+ const spur=[];while(t<60&&aktiv){schritt(1/120);t+=1/120;if(window.__traceFn&&Math.abs(t%.25)<1/120)spur.push(window.__traceFn(t));if(window.__trace&&Math.abs(t%1)<1/120)spur.push([Math.round(t),Math.round(car.x),Math.round(car.y),+car.v.toFixed(0),ai.grund,R&&Math.round(R.L),pl.d]);if(car.x>900&&car.x<960&&name==='kuppe')vmaxK=Math.max(vmaxK,car.v);if(t>3)vmin=Math.min(vmin,car.v)}
  const zielP=stopps.length?stopps[stopps.length-1]:null;
  const r={name,mod,ankunft:!aktiv,zeit:+t.toFixed(1),kol:stats.kol-vor.kol,typ:Object.fromEntries(Object.keys(stats.typ).map(k=>[k,stats.typ[k]-vor.typ[k]]).filter(e=>e[1])),eng:stats.eng==null?null:+stats.eng.toFixed(3),spruenge:stats.spruenge-vor.spruenge,umleit:gesperrt.size,vKuppe:+vmaxK.toFixed(1),vmin:+vmin.toFixed(1),grund:ai.grund,spur:window.__trace?spur:undefined};
  for(let i=GEPARKT.length-1;i>=0;i--)if(GEPARKT[i].test)GEPARKT.splice(i,1);

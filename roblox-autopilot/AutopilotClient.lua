@@ -43,6 +43,7 @@ local CONFIG = {
 		-- reserve: Anteil der gemessenen Haftung/Bremskraft (>1 = tastet sich an die Grenze ran und lernt sie)
 		-- personen = false: Fußgänger ignorieren (Rennen: nur andere Autos zählen)
 		-- kuppenLast: so viel Bodendruck muss auf Kuppen bleiben (0.2 = fast abheben, 1 = kein Abheben-Risiko)
+		-- endlos: kein Ziel nötig, folgt einfach der Straße | ausweichMax: so weit (Studs) schlängelt er seitlich
 		{ name = "Chill",  tempo = 0.55, querBeschl = 30,  bremsBeschl = 22,  zeitLuecke = 1.8, minLuecke = 10,
 			rennlinie = false, spurToleranz = 1.5, zeitGewicht = 1, abweichGewicht = 4,   sicherheit = 1.5, ampeln = true, reserve = 0.85, kuppenLast = 0.6,
 			farbe = Color3.fromRGB(60, 170, 110) },
@@ -52,6 +53,10 @@ local CONFIG = {
 		{ name = "Rennen", tempo = 1.0,  querBeschl = 999, bremsBeschl = 999, zeitLuecke = 0.4, minLuecke = 4,
 			rennlinie = true,  spurToleranz = 0,   zeitGewicht = 4, abweichGewicht = 0.5, sicherheit = 0.2, ampeln = true, reserve = 1.04, kuppenLast = 0.2, personen = false,
 			farbe = Color3.fromRGB(210, 60, 60) },
+		{ name = "Highway", tempo = 1.0, querBeschl = 999, bremsBeschl = 999, zeitLuecke = 0.3, minLuecke = 3,
+			rennlinie = true,  spurToleranz = 0,   zeitGewicht = 5, abweichGewicht = 0.3, sicherheit = 0.2, ampeln = false, reserve = 1.04, kuppenLast = 0.2, personen = false,
+			endlos = true, ausweichMax = 16,
+			farbe = Color3.fromRGB(235, 140, 30) },
 	},
 	ZIEL_RADIUS = 12,             -- Studs: Ziel erreicht
 	ZWISCHENSTOPP_RADIUS = 18,    -- Studs: Zwischenstopp abgehakt
@@ -61,8 +66,6 @@ local CONFIG = {
 	PLANUNG_DISTANZ = 300,        -- so weit voraus plant er Kurven und Bremsungen
 	NEUBERECHNEN_ABWEICHUNG = 35, -- so weit neben der Route -> neue Route
 	KNOTEN_SUCHRADIUS = 150,      -- max. Abstand zum nächsten Straßenknoten
-	FAECHER_STRAHLEN = 11,        -- Strahlen beim Suchen einer Ausweichlücke
-	FAECHER_WINKEL = 70,
 	MAX_STOPPS = 8,
 	-- Regelung (nur ändern, wenn du weißt, was du tust)
 	LATENZ = 0.06,                -- s: Reaktionsweg des Autos, wird vorausberechnet
@@ -80,6 +83,7 @@ local CONFIG = {
 	AUSWEICH_SCHRITT = 2,
 	SPERR_ZEIT = 30,              -- s: Straße mit festem Hindernis wird so lange umfahren
 	SPERR_RADIUS = 25,
+	HIGHWAY_LAENGE = 900,         -- Highway: so weit voraus folgt er der Straße, wird unterwegs verlängert
 	PLAN_TAKT = 0,                -- s zwischen Planungen (0 = jeden Physikschritt; bei Ruckeln 0.05)
 	STRASSEN_ORDNER = "AutopilotStrassen",
 	AMPEL_TAG = "AutopilotAmpel",
@@ -421,17 +425,17 @@ karteKnopf.AnchorPoint = Vector2.new(1, 1)
 karteKnopf.Visible = false
 skaliere(karteKnopf)
 
-local panel = rahmen(UDim2.new(0.5, 0, 1, -20), UDim2.fromOffset(560, 150), Vector2.new(0.5, 1))
+local panel = rahmen(UDim2.new(0.5, 0, 1, -20), UDim2.fromOffset(620, 150), Vector2.new(0.5, 1))
 local hinweis = text("", UDim2.fromOffset(15, 8), UDim2.new(1, -30, 0, 28), panel)
 local modusKnoepfe = {}
 for i, m in ipairs(CONFIG.MODI) do
 	modusKnoepfe[i] = knopf(i .. " " .. m.name, UDim2.fromOffset(15 + (i - 1) * 100, 44), UDim2.fromOffset(90, 44), panel)
 end
-local losKnopf      = knopf("Losfahren",     UDim2.fromOffset(325, 44), UDim2.fromOffset(220, 44), panel)
+local losKnopf      = knopf("Losfahren",     UDim2.fromOffset(415, 44), UDim2.fromOffset(190, 44), panel)
 local mehrfachKnopf = knopf("Mehrere: Aus",  UDim2.fromOffset(15, 96),  UDim2.fromOffset(130, 44), panel)
 local leerenKnopf   = knopf("Leeren",        UDim2.fromOffset(155, 96), UDim2.fromOffset(90, 44), panel)
 local autoKnopf     = knopf("Zum Auto",      UDim2.fromOffset(255, 96), UDim2.fromOffset(110, 44), panel)
-local zuKnopf       = knopf("Zurück",        UDim2.fromOffset(375, 96), UDim2.fromOffset(170, 44), panel)
+local zuKnopf       = knopf("Zurück",        UDim2.fromOffset(375, 96), UDim2.fromOffset(230, 44), panel)
 
 local fadenkreuz = text("+", UDim2.new(0.5, -20, 0.5, -20), UDim2.fromOffset(40, 40), gui, true, 36)
 fadenkreuz.TextXAlignment = Enum.TextXAlignment.Center
@@ -455,6 +459,13 @@ local function zeigeModus()
 		b.BackgroundColor3 = i == modusNr and CONFIG.MODI[i].farbe or GRAU
 	end
 	losKnopf.BackgroundColor3 = CONFIG.MODI[modusNr].farbe
+	if CONFIG.MODI[modusNr].endlos then
+		hinweis.Text = "Highway: kein Ziel nötig. Losfahren = Vollgas der Straße nach."
+	elseif #stopps >= naechsterStopp then
+		hinweis.Text = "Ziel neu antippen oder losfahren."
+	else
+		hinweis.Text = "Tippe auf dein Ziel. Ziehen = verschieben, Mausrad/2 Finger = Zoom"
+	end
 end
 
 -- ============================== MARKER ==============================
@@ -539,7 +550,7 @@ local function stop(grund, fertig)
 	end
 	zeichneStopps()
 	zeile1.Text = grund
-	zeile2.Text = (not fertig and #stopps > 0) and "Karte öffnen und Losfahren = weiterfahren" or ""
+	zeile2.Text = (not fertig and (#stopps > 0 or CONFIG.MODI[modusNr].endlos)) and "Karte öffnen und Losfahren = weiterfahren" or ""
 	task.delay(3, function()
 		if not aktiv then status.Visible = false end
 	end)
@@ -730,28 +741,158 @@ local function linienPunkt(r, ab, s)
 	return P[i]:Lerp(P[i + 1], t), einheit(r.N[i]:Lerp(r.N[i + 1], t)), i
 end
 
+-- ============================== HIGHWAY: der Straße folgen, ohne Ziel ==============================
+-- Mit Straßennetz: an jeder Kreuzung die Abzweigung, die am geradesten weitergeht.
+local function netzFolgen(netz, pos, dir, laenge)
+	local start, bestW
+	for _, k in ipairs(netz.knoten) do
+		local rel = flach(k.Position - pos)
+		local d = rel.Magnitude
+		local vorn = d > 1 and rel:Dot(dir) / d or 0
+		if d < CONFIG.KNOTEN_SUCHRADIUS and vorn > 0.3 then
+			local w = d * (2 - vorn)
+			if not bestW or w < bestW then start, bestW = k, w end
+		end
+	end
+	if not start then return nil end
+	local punkte, limits, besucht = {}, {}, {}
+	local akt, richtung, summe = start, dir, flach(start.Position - pos).Magnitude
+	while akt do
+		besucht[akt] = true
+		local t = akt:GetAttribute("Tempo")
+		table.insert(punkte, akt.Position)
+		table.insert(limits, type(t) == "number" and t or false)
+		if summe > laenge then return punkte, limits, true end
+		local naechster, bestDot
+		for n in pairs(netz.nachbarn[akt]) do
+			if not besucht[n] then
+				local dd = einheit(flach(n.Position - akt.Position)):Dot(richtung)
+				if dd > -0.2 and (not bestDot or dd > bestDot) then naechster, bestDot = n, dd end
+			end
+		end
+		if not naechster then return punkte, limits, false end -- Sackgasse
+		summe += flach(naechster.Position - akt.Position).Magnitude
+		richtung = einheit(flach(naechster.Position - akt.Position))
+		akt = naechster
+	end
+	return punkte, limits, false
+end
+
+-- Ohne Straßennetz: Querschnitte voraus abtasten. Straßenbelag (Asphalt, Beton …) bevorzugt, sonst alles Befahrbare;
+-- Ziel ist die Mitte des Streifens, der am geradesten weitergeht.
+local STRASSEN_MATERIAL = {
+	[Enum.Material.Asphalt] = true, [Enum.Material.Concrete] = true, [Enum.Material.Pavement] = true,
+	[Enum.Material.Slate] = true, [Enum.Material.Basalt] = true, [Enum.Material.Cobblestone] = true,
+}
+local function strassenSpur(pos, dir, laenge, version)
+	local punkte = {}
+	local p, r = pos, einheit(flach(dir))
+	if r == Vector3.zero then r = Vector3.new(0, 0, -1) end
+	local schritt, y = 12, pos.Y
+	local start = wirf(pos + Vector3.new(0, 4, 0), Vector3.new(0, -20, 0), nil, bodenParams)
+	if start then y = start.Position.Y end
+	for n = 1, math.floor(laenge / schritt) do
+		local vorn = p + r * schritt
+		local quer = r:Cross(OBEN)
+		local wert, hoehe = {}, {}
+		for k = -10, 10 do
+			local q = vorn + quer * (k * 3)
+			local hit = wirf(Vector3.new(q.X, y + 10, q.Z), Vector3.new(0, -25, 0), nil, bodenParams)
+			local ok = hit and hit.Material ~= Enum.Material.Water and hit.Normal.Y > 0.8 and math.abs(hit.Position.Y - y) < 4
+			local mdl = hit and not ok and hit.Instance:FindFirstAncestorOfClass("Model")
+			if mdl and mdl:FindFirstChildWhichIsA("VehicleSeat", true) then -- anderes Auto auf der Straße: darunter ist Straße
+				wert[k], hoehe[k] = 2, y
+			else
+				wert[k] = ok and (STRASSEN_MATERIAL[hit.Material] and 2 or 1) or 0
+				hoehe[k] = ok and hit.Position.Y or y
+			end
+		end
+		-- zusammenhängende Streifen suchen, den besten nehmen (Straße vor Gelände, dann der geradeste)
+		local bestK, bestW
+		local k = -10
+		while k <= 10 do
+			if wert[k] > 0 then
+				local a, typ = k, wert[k]
+				while k + 1 <= 10 and wert[k + 1] == typ do k += 1 end
+				if k - a >= 1 or typ == 2 then -- mindestens 6 Studs breit
+					local mitte = (a + k) / 2
+					local w = math.abs(mitte) + (typ == 2 and 0 or 8)
+					if not bestW or w < bestW then bestK, bestW = mitte, w end
+				end
+			end
+			k += 1
+		end
+		if not bestK then return punkte, false end -- nichts Befahrbares mehr: Ende der Straße
+		local ziel = vorn + quer * (bestK * 3)
+		local neu = einheit(flach(ziel - p))
+		if neu:Dot(r) < math.cos(math.rad(20)) then -- höchstens 20° pro Schritt drehen
+			local seite = neu:Dot(quer) > 0 and 1 or -1
+			neu = (r * math.cos(math.rad(20)) + quer * seite * math.sin(math.rad(20))).Unit
+		end
+		y = hoehe[math.clamp(math.floor(bestK + 0.5), -10, 10)]
+		p = Vector3.new(p.X, y, p.Z) + neu * schritt
+		r = neu
+		table.insert(punkte, p)
+		if n % 10 == 0 then
+			task.wait()
+			if version ~= routenVersion then return nil end
+		end
+	end
+	return punkte, true
+end
+
+local function highwayRoute(netz, pos, dir, version)
+	if netz then
+		local p, l, weiter = netzFolgen(netz, pos, dir, CONFIG.HIGHWAY_LAENGE)
+		if p then return p, l, "Straßen", weiter end
+	end
+	local p, weiter = strassenSpur(pos, dir, CONFIG.HIGHWAY_LAENGE, version)
+	if not p or #p == 0 then return nil end
+	return p, table.create(#p, false), "Straße folgen", weiter
+end
+
 local function berechneRoute()
 	local sitz = aktuellerSitz()
-	if not sitz or #stopps == 0 then return end
+	local m = CONFIG.MODI[modusNr]
+	if not sitz or (#stopps == 0 and not m.endlos) then return end
+	local jetzt = os.clock()
+	for i = #sperren, 1, -1 do -- abgelaufene Sperren weg, sonst wächst die Liste endlos
+		if sperren[i].bis <= jetzt then table.remove(sperren, i) end
+	end
 	routenVersion += 1
 	local version = routenVersion
-	letzteBerechnung = os.clock()
-	local m = CONFIG.MODI[modusNr]
+	letzteBerechnung = jetzt
 	task.spawn(function()
 		local netz = baueStrassennetz()
 		local punkte, limits, arten = { sitz.Position }, { false }, {}
-		local von = sitz.Position
-		for i = naechsterStopp, #stopps do
-			local p, l, art = berechneAbschnitt(von, stopps[i], netz, m.rennlinie)
+		local offen = false -- true: Route geht weiter (Highway), am Ende nicht anhalten
+		if m.endlos then
+			local p, l, art, weiter = highwayRoute(netz, sitz.Position, flach(sitz.CFrame.LookVector), version)
 			if version ~= routenVersion then return end
+			if not p then
+				if aktiv then stop("Keine Straße gefunden – Autopilot aus") end
+				return
+			end
 			for j = 1, #p do
 				table.insert(punkte, p[j])
 				table.insert(limits, l[j])
 			end
-			table.insert(punkte, stopps[i])
-			table.insert(limits, false)
 			arten[art] = true
-			von = stopps[i]
+			offen = weiter
+		else
+			local von = sitz.Position
+			for i = naechsterStopp, #stopps do
+				local p, l, art = berechneAbschnitt(von, stopps[i], netz, m.rennlinie)
+				if version ~= routenVersion then return end
+				for j = 1, #p do
+					table.insert(punkte, p[j])
+					table.insert(limits, l[j])
+				end
+				table.insert(punkte, stopps[i])
+				table.insert(limits, false)
+				arten[art] = true
+				von = stopps[i]
+			end
 		end
 		if version ~= routenVersion or not aktiv then return end
 		local P, L = {}, {}
@@ -762,19 +903,23 @@ local function berechneRoute()
 			end
 		end
 		if #P < 2 then
-			table.insert(P, stopps[#stopps] + Vector3.new(0.5, 0, 0.5))
+			table.insert(P, P[1] + flach(sitz.CFrame.LookVector) * 20)
 			table.insert(L, false)
 		end
 		local artListe = {}
 		for a in pairs(arten) do table.insert(artListe, a) end
 		local artText = table.concat(artListe, "+")
 
-		-- Phase 1: sofort losfahren (Mittellinie, wenig Spielraum)
+		-- Phase 1: sofort losfahren (Mittellinie, wenig Spielraum).
+		-- Highway-Verlängerung: die alte Linie reicht noch, also gleich auf die fertige Ideallinie warten
 		local Q, LQ = resample(P, L, CONFIG.LINIEN_ABSTAND)
 		local NQ = normalenUndLaengen(Q)
 		local n = #Q
-		route = machRoute(Q, NQ, LQ, table.create(n, 2), table.create(n, 2), table.create(n, 0), artText)
-		zeichneRoute()
+		if not (m.endlos and route and route.offen) then
+			route = machRoute(Q, NQ, LQ, table.create(n, 2), table.create(n, 2), table.create(n, 0), artText)
+			route.offen = offen
+			zeichneRoute()
+		end
 
 		-- Phase 2: Platz messen und Ideallinie rechnen, dann nahtlos umschalten
 		local kappe = CONFIG.KORRIDOR_MAX
@@ -785,6 +930,7 @@ local function berechneRoute()
 		local o = optimiere(Q, NQ, links, rechts, m.rennlinie and 1500 or 200, grenze, version)
 		if not o or version ~= routenVersion or not aktiv then return end
 		route = machRoute(Q, NQ, LQ, links, rechts, o, artText .. (m.rennlinie and " · Ideallinie" or ""))
+		route.offen = offen
 		zeichneRoute()
 	end)
 end
@@ -797,10 +943,10 @@ local KAL_BINS = 8
 local kalibrierCache = {}
 local kal
 local mess = { vPrev = 0, aGlatt = 0, lenkenPrev = 0, lenkenPrev2 = 0, gasPrev = 0, kappaI = 0,
-	querFehler = 0, schlupf = 0, takt = 0 }
+	schlupf = 0, takt = 0 }
 
-local function bin(v)
-	return math.clamp(math.floor(math.abs(v) / profil.maxTempo * KAL_BINS) + 1, 1, KAL_BINS)
+local function bin(v) -- feste Bereiche von 25 Studs/s: bleiben gültig, auch wenn er das Höchsttempo neu lernt
+	return math.clamp(math.floor(math.abs(v) / 25) + 1, 1, KAL_BINS)
 end
 
 local function neueKalibrierung()
@@ -901,12 +1047,21 @@ local function debugKugel(i, pos, farbe)
 end
 
 -- ============================== PLANER ==============================
+local function naechsterPunkt(punkte, ab, p, fenster)
+	local besteDist, bester, idx = math.huge, punkte[ab], ab
+	for i = fenster and 1 or ab, fenster and #punkte - 1 or math.min(ab + 12, #punkte - 1) do
+		local q = projiziere(punkte[i], punkte[i + 1], p)
+		local d = flach(q - p).Magnitude
+		if d < besteDist then besteDist, bester, idx = d, q, i end
+	end
+	return idx, bester, besteDist
+end
 -- Rechnet jeden Physikschritt mehrere mögliche Fahrlinien (seitlich versetzt zur Ideallinie) durch:
 -- Ist da ein Hindernis? Kreuzt gleich jemand? Wie viel Tempo kostet das? Wie weit weg von der Ideallinie?
 -- Gewählt wird die Linie mit den geringsten Kosten. Im Rennmodus kostet Tempoverlust viel und Ausweichen
 -- wenig: er fährt drumherum statt zu bremsen und überholt. Im Chill-Modus ist es umgekehrt.
 local planer = { d = 0, naechste = 0, vErlaubt = math.huge, grund = nil, Lt = 15, sH = 0, sAb = 0, m0 = 0, praez = 0.5, ms = 0,
-	alt = nil, altZeit = 0, dichtSeit = 0, ausgewichen = 0, gebremst = 0 }
+	alt = nil, altZeit = 0, dichtSeit = 0 }
 
 -- Ausweichkurve (Hermite): startet mit dem jetzigen Versatz d0 UND der jetzigen Schräglage m0 (keine Delle beim
 -- Einlenken), endet nach Lt Studs gerade auf Versatz d
@@ -971,7 +1126,29 @@ local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWuns
 		end
 	end
 	dazu(d0); dazu(0); dazu(planer.d)
-	for d = -CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_SCHRITT do dazu(d) end
+	local aMax = m.ausweichMax or CONFIG.AUSWEICH_MAX
+	for d = -aMax, aMax, CONFIG.AUSWEICH_SCHRITT do dazu(d) end
+	-- Lücken genau treffen: direkt neben jedem Auto voraus und mittig zwischen zweien (das 2er-Raster verfehlt enge Lücken)
+	local lu = {}
+	for _, a in ipairs(nahe) do
+		if a.r >= 3 then
+			local i, q = naechsterPunkt(r.punkte, 1, a.p, true)
+			local s = r.S[i] + flach(q - r.punkte[i]).Magnitude
+			if s > sAuto and s < sAuto + H then table.insert(lu, { s = s, o = flach(a.p - q):Dot(r.N[i]), r = a.r }) end
+		end
+	end
+	table.sort(lu, function(x, y) return x.s < y.s end)
+	for j = 1, math.min(#lu, 6) do
+		local w = profil.breite / 2 + lu[j].r + 0.7
+		dazu(lu[j].o - w)
+		dazu(lu[j].o + w)
+		for k = 1, math.min(#lu, 6) do
+			local abstand = lu[k].o - lu[j].o
+			if abstand > 0 and abstand < 2 * profil.breite + 8 and math.abs(lu[k].s - lu[j].s) < 60 then
+				dazu((lu[j].o + lu[k].o) / 2)
+			end
+		end
+	end
 
 	local beste, linie
 	local alleFest = true -- stößt jede Linie auf etwas Festes? Dann ist die Straße zu
@@ -1096,7 +1273,7 @@ local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWuns
 		if hRest > 0 and hRest ~= 15 and hRest ~= 30 and hRest ~= 50 then table.insert(halte, hRest) end
 		for _, sH in ipairs(halte) do
 			if sH <= H * 0.7 then
-				for d = -CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_MAX, CONFIG.AUSWEICH_SCHRITT do
+				for d = -aMax, aMax, CONFIG.AUSWEICH_SCHRITT do
 					local dd = math.abs(d - d0)
 					if dd >= 1.5 then
 						bewerte(d, LtN, sH, false)
@@ -1109,7 +1286,6 @@ local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWuns
 	end
 	-- Nur reagieren, wenn es wirklich stört: ist die Ideallinie frei, bleibt er drauf
 	if linie and linie.v >= vWunsch - 0.5 and not linie.person and beste.v <= linie.v + 3 then beste = linie end
-	if math.abs(beste.d) > 3 and math.abs(planer.d) <= 3 then planer.ausgewichen += 1 end
 	planer.d, planer.vErlaubt, planer.grund, planer.Lt, planer.m0 = beste.d, beste.v, beste.grund, beste.Lt, m0
 	planer.sH, planer.sAb = beste.sH, sAuto
 	planer.blockiert = beste.statisch and beste.v < 4 and beste.pos or nil
@@ -1117,15 +1293,6 @@ local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWuns
 end
 
 -- ============================== REGELUNG ==============================
-local function naechsterPunkt(punkte, ab, p, fenster)
-	local besteDist, bester, idx = math.huge, punkte[ab], ab
-	for i = fenster and 1 or ab, fenster and #punkte - 1 or math.min(ab + 12, #punkte - 1) do
-		local q = projiziere(punkte[i], punkte[i + 1], p)
-		local d = flach(q - p).Magnitude
-		if d < besteDist then besteDist, bester, idx = d, q, i end
-	end
-	return idx, bester, besteDist
-end
 
 local function fahre(dt)
 	local t0 = os.clock()
@@ -1170,6 +1337,7 @@ local function fahre(dt)
 		local reserve = (eben and mess.gasPrev > 0 and mess.gasPrev < 0.85) or (mess.gasPrev > 0.95 and mess.aGlatt + g * neigung > 2)
 		if not profil.maxFest and tempo > profil.maxTempo * 0.93 and reserve then
 			profil.maxTempo = math.min(profil.maxTempo * (1 + 0.15 * dt), 2000)
+			kal.maxTempo = profil.maxTempo -- bleibt fürs nächste Losfahren (auch Chill/Normal)
 		end
 	end
 	local b = bin(tempo)
@@ -1227,17 +1395,17 @@ local function fahre(dt)
 	local sP = S[idxP] + flach(punktP - punkte[idxP]).Magnitude
 	local _, nP = linienPunkt(route, idxP, sP)
 	local d0P = flach(posP - punktP):Dot(nP)
-	mess.querFehler = d0 - planer.d
 
-	while naechsterStopp < #stopps and flach(stopps[naechsterStopp] - pos).Magnitude < CONFIG.ZWISCHENSTOPP_RADIUS do
+	local endlos = m.endlos and route.offen
+	while not m.endlos and naechsterStopp < #stopps and flach(stopps[naechsterStopp] - pos).Magnitude < CONFIG.ZWISCHENSTOPP_RADIUS do
 		naechsterStopp += 1
 		zeichneStopps()
 	end
-	if naechsterStopp == #stopps and flach(stopps[#stopps] - pos).Magnitude < CONFIG.ZIEL_RADIUS then
+	if not m.endlos and naechsterStopp == #stopps and flach(stopps[#stopps] - pos).Magnitude < CONFIG.ZIEL_RADIUS then
 		stop("Ziel erreicht", true) return
 	end
-	if segIdx == #punkte - 1 and flach(punkte[#punkte] - pos).Magnitude < CONFIG.ZIEL_RADIUS and math.abs(tempo) < 1 then
-		stop("Ziel erreicht (so nah wie möglich)", true) return
+	if not endlos and segIdx == #punkte - 1 and flach(punkte[#punkte] - pos).Magnitude < CONFIG.ZIEL_RADIUS and math.abs(tempo) < 1 then
+		stop(m.endlos and "Straße zu Ende – Autopilot aus" or "Ziel erreicht (so nah wie möglich)", not m.endlos) return
 	end
 	if besteDist > CONFIG.NEUBERECHNEN_ABWEICHUNG and jetzt - letzteBerechnung > 3 then berechneRoute() end
 
@@ -1268,7 +1436,7 @@ local function fahre(dt)
 			if vK < vPunkt then vPunkt, warum = vK, "Kuppe voraus" end
 		end
 		if route.limits[i] and route.limits[i] < vPunkt then vPunkt, warum = route.limits[i], "Tempolimit voraus" end
-		if i == #punkte then vPunkt, warum = 0, "Ziel voraus" end
+		if i == #punkte and not endlos then vPunkt, warum = 0, m.endlos and "Straße endet" or "Ziel voraus" end
 		table.insert(idx, i)
 		table.insert(vb, vPunkt)
 		table.insert(warumT, warum)
@@ -1290,6 +1458,7 @@ local function fahre(dt)
 	end
 	if route.limits[segIdx] then begrenze(route.limits[segIdx], "Tempolimit") end
 	local restStrecke = S[#punkte] - sAuto
+	if endlos and restStrecke < CONFIG.HIGHWAY_LAENGE * 0.5 and jetzt - letzteBerechnung > 1 then berechneRoute() end -- Straße weiter voraus
 	local i0 = math.min(segIdx + 1, #punkte)
 	if d0 < route.minOff[i0] - 3 or d0 > route.maxOff[i0] + 3 then begrenze(vMax * 0.5, "Zurück zur Route") end
 
@@ -1347,8 +1516,10 @@ local function fahre(dt)
 	-- Straße dicht (festes Hindernis, kein Vorbeikommen)? -> diese Stelle sperren und außen herum fahren
 	if planer.blockiert then planer.dichtSeit += dt else planer.dichtSeit = 0 end
 	-- Rennen: sieht er schon von weitem, dass jede Linie zu ist, biegt er sofort anders ab (nicht hinfahren und wenden)
+	-- Sperren wirken nur auf dem Straßennetz: bei Navi/Direkt/Highway käme dieselbe Route wieder raus
+	local umplanbar = not m.endlos and route.art:find("Straßen", 1, true) ~= nil
 	local frueh = m.rennlinie and planer.allesZu and jetzt - letzteBerechnung > 1
-	if frueh or (planer.dichtSeit > 1.5 and jetzt - letzteBerechnung > 3) then
+	if umplanbar and (frueh or (planer.dichtSeit > 1.5 and jetzt - letzteBerechnung > 3)) then
 		planer.dichtSeit = 0
 		table.insert(sperren, { pos = planer.blockiert or planer.allesZu, bis = jetzt + CONFIG.SPERR_ZEIT })
 		berechneRoute()
@@ -1447,8 +1618,12 @@ local function fahre(dt)
 	tempoGlatt += (math.abs(tempo) - tempoGlatt) * math.min(dt * 2, 1)
 	local eta = restStrecke / math.max(tempoGlatt, 5)
 	zeile1.Text = ("Autopilot · %s · %d km/h"):format(m.name, math.floor(math.abs(tempo) * 1.008 + 0.5))
-	zeile2.Text = ("%s · %d Studs · ~%d:%02d · %s"):format(grund, math.floor(restStrecke),
-		math.floor(eta / 60), math.floor(eta % 60), route.art)
+	if endlos then
+		zeile2.Text = ("%s · %s"):format(grund, route.art)
+	else
+		zeile2.Text = ("%s · %d Studs · ~%d:%02d · %s"):format(grund, math.floor(restStrecke),
+			math.floor(eta / 60), math.floor(eta % 60), route.art)
+	end
 	mess.takt = (os.clock() - t0) * 1000
 	debugKugel(1, zielPunkt + Vector3.new(0, 3, 0), Color3.fromRGB(255, 220, 0))
 	debugKugel(2, posP + Vector3.new(0, 3, 0), Color3.fromRGB(255, 0, 200))
@@ -1473,7 +1648,6 @@ local function karteOeffnen()
 	kamera().CameraType = Enum.CameraType.Scriptable
 	panel.Visible = true
 	fadenkreuz.Visible = UIS.GamepadEnabled
-	hinweis.Text = #stopps > 0 and "Ziel neu antippen oder losfahren." or "Tippe auf dein Ziel. Ziehen = verschieben, Mausrad/2 Finger = Zoom"
 	zeigeModus()
 	highlight = Instance.new("Highlight")
 	highlight.Adornee = autoModell(sitz)
@@ -1537,7 +1711,10 @@ end
 local function setzeModus(n)
 	local alt = CONFIG.MODI[modusNr]
 	modusNr = (n - 1) % #CONFIG.MODI + 1
-	if aktiv and alt.rennlinie ~= CONFIG.MODI[modusNr].rennlinie then berechneRoute() end
+	local neu = CONFIG.MODI[modusNr]
+	if aktiv and (alt.rennlinie ~= neu.rennlinie or alt.endlos ~= neu.endlos) then
+		if neu.endlos or #stopps >= naechsterStopp then berechneRoute() else stop("Kein Ziel – Autopilot aus") end
+	end
 	integral = 0
 	zeigeModus()
 	zeichneStopps()
@@ -1546,7 +1723,7 @@ end
 local function losfahren()
 	local sitz = aktuellerSitz()
 	if not sitz then return end
-	if naechsterStopp > #stopps then
+	if naechsterStopp > #stopps and not CONFIG.MODI[modusNr].endlos then
 		hinweis.Text = "Erst ein Ziel antippen!"
 		return
 	end
@@ -1558,6 +1735,7 @@ local function losfahren()
 	integral, lenkenAlt, stehtSeit, umgekipptSeit = 0, 0, 0, 0
 	befreien.bis, befreien.anzahl, befreien.danachNeu = 0, 0, false
 	kal = neueKalibrierung()
+	if kal.maxTempo and not profil.maxFest then profil.maxTempo = math.max(profil.maxTempo, kal.maxTempo) end
 	mess.vPrev, mess.aGlatt, mess.kappaI = profil.sitz.AssemblyLinearVelocity:Dot(profil.sitz.CFrame.LookVector), 0, 0
 	mess.lenkenPrev, mess.lenkenPrev2, mess.gasPrev = 0, 0, 0
 	planer.d, planer.naechste, planer.vErlaubt, planer.grund = 0, 0, math.huge, nil
@@ -1595,7 +1773,7 @@ local MANUELL = {
 	[Enum.KeyCode.Up] = true, [Enum.KeyCode.Down] = true, [Enum.KeyCode.Left] = true, [Enum.KeyCode.Right] = true,
 	[Enum.KeyCode.ButtonR2] = true, [Enum.KeyCode.ButtonL2] = true,
 }
-local MODUS_TASTEN = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3 }
+local MODUS_TASTEN = { [Enum.KeyCode.One] = 1, [Enum.KeyCode.Two] = 2, [Enum.KeyCode.Three] = 3, [Enum.KeyCode.Four] = 4 }
 
 local function gleicherDruck(input)
 	local d = karte.druck
@@ -1705,6 +1883,7 @@ mehrfachKnopf.Activated:Connect(function()
 	mehrfachKnopf.BackgroundColor3 = mehrfach and BLAU or GRAU
 end)
 leerenKnopf.Activated:Connect(function()
+	if aktiv and not CONFIG.MODI[modusNr].endlos then stop("Ziele gelöscht – Autopilot aus") end
 	stopps, naechsterStopp = {}, 1
 	zeichneStopps()
 	hinweis.Text = "Ziele gelöscht. Tippe auf ein neues Ziel."

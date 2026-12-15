@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Autopilot – Highway-Demo</title>
+<meta name="claude:search" content="Interaktive Demo eines Autopiloten auf einer endlosen Autobahn von oben. Ein Auto fährt bis 300 km/h und schlängelt sich zwischen Verkehr mit 80 bis 120 km/h durch. Regler für Verkehrsdichte, Höchsttempo, Spuren und Spurwechsel. Wie ein Highway-Racing-Spiel.">
+<style>
+html,body{margin:0;height:100%;background:#3f6b3a;color:#fff;font-family:Montserrat,"Gotham",system-ui,sans-serif;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;touch-action:none}
+.box{position:fixed;background:rgba(15,15,20,.88);border-radius:14px;box-sizing:border-box}
+#status{top:10px;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 20px));height:64px;display:flex;align-items:center;gap:12px;padding:0 10px 0 15px}
+#status>div{flex:1;min-width:0}
+#z1{font-weight:700;font-size:17px;white-space:nowrap}
+#z2{font-size:14px;color:#e6e6ee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px}
+button{border:0;border-radius:10px;background:#1e1e24;color:#fff;font:700 15px Montserrat,system-ui,sans-serif;height:44px;padding:0 14px;cursor:pointer}
+#an{background:#eb8c1e;min-width:84px}
+#panel{left:10px;bottom:10px;width:310px;padding:10px 14px 12px;font-size:13px}
+#panel h2{font-size:14px;margin:0;display:flex;justify-content:space-between;align-items:center}
+#panel h2 button{height:32px;font-size:13px;padding:0 10px}
+label{display:flex;justify-content:space-between;margin:9px 0 2px}
+label b{font-weight:700;color:#ffc27a}
+input[type=range]{width:100%;accent-color:#eb8c1e;height:22px;margin:0}
+.chk{display:flex;gap:8px;align-items:center;margin:9px 0 0;justify-content:flex-start}
+#neu{width:100%;margin-top:10px}
+#stats{right:10px;bottom:10px;padding:10px 14px;font-size:13px;line-height:1.55;min-width:190px}
+#stats span{float:right;font-weight:700;margin-left:14px}
+#hilfe{position:fixed;left:50%;transform:translateX(-50%);top:82px;font-size:12px;color:#e8f0e6;text-shadow:0 1px 2px #000;white-space:nowrap}
+#panel.zu .inhalt{display:none}
+@media (max-width:720px){#panel{width:calc(100vw - 20px);top:84px;bottom:auto}#stats{left:10px;right:auto;min-width:0;font-size:12px}#hilfe{display:none}}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div class="box" id="status"><div><div id="z1">Autopilot · Highway</div><div id="z2">Freie Fahrt</div></div><button id="an">Stop</button></div>
+<div id="hilfe">Leertaste = Autopilot an/aus · Pfeiltasten = selbst fahren</div>
+<div class="box" id="panel">
+ <h2>Einstellungen <button id="klapp">Zu</button></h2>
+ <div class="inhalt">
+  <label>Verkehrsdichte <b id="o-dichte"></b></label><input type="range" id="dichte" min="0" max="100" value="40">
+  <label>Höchsttempo deines Autos <b id="o-vmax"></b></label><input type="range" id="vmax" min="150" max="350" step="10" value="250">
+  <label>Verkehr langsamstes Auto <b id="o-vmin"></b></label><input type="range" id="vmin" min="40" max="200" step="5" value="80">
+  <label>Verkehr schnellstes Auto <b id="o-vtop"></b></label><input type="range" id="vtop" min="40" max="200" step="5" value="120">
+  <label>Spuren <b id="o-spuren"></b></label><input type="range" id="spuren" min="2" max="6" value="4">
+  <label class="chk"><input type="checkbox" id="wechsel" checked> Andere Autos wechseln die Spur</label>
+  <label class="chk"><input type="checkbox" id="linie" checked> Geplante Linie zeigen</label>
+  <button id="neu">Neu starten</button>
+ </div>
+</div>
+<div class="box" id="stats">
+ Ø Tempo<span id="s-avg">0</span><br>Spitze<span id="s-max">0</span><br>Überholt<span id="s-ueb">0</span><br>
+ Berührungen<span id="s-kol">0</span><br>Strecke<span id="s-km">0</span><br>Rechenzeit<span id="s-ms">0</span>
+</div>
+<script>
+(()=>{
+const $=id=>document.getElementById(id),clamp=(x,a,b)=>x<a?a:x>b?b:x;
+// ============ Welt (Einheiten wie in Roblox: Studs, Studs/s ≈ km/h) ============
+const CL=14,CW=7,LANE=14,GRIP=120,BRK=110,ENG=85,LATENZ=.05,ST=4;
+const S={dichte:40,vmax:250,vmin:80,vtop:120,spuren:4,wechsel:true,linie:true};
+let rnd=Math.random;
+const seeded=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+// Kurvige Autobahn ohne Ende: Krümmung als Funktion der Strecke (Radius nie unter ~700 Studs)
+const kurve=s=>Math.sin(s/2300+1)/1100+Math.sin(s/970+2.3)/2100;
+let lb=0,LX=[0],LY=[0],LT=[-Math.PI/2];
+function sichere(i){while(lb+LX.length-1<i){const n=LX.length-1,s=(lb+n)*ST,k=kurve(s+ST/2),tm=LT[n]+k*ST/2;LX.push(LX[n]+Math.cos(tm)*ST);LY.push(LY[n]+Math.sin(tm)*ST);LT.push(LT[n]+k*ST)}}
+function welt(s,d){const f=s/ST,i=Math.floor(f);sichere(i+1);const j=Math.max(0,i-lb),u=f-i,t=LT[j]+(LT[j+1]-LT[j])*u,x=LX[j]+(LX[j+1]-LX[j])*u,y=LY[j]+(LY[j+1]-LY[j])*u;return{x:x-Math.sin(t)*d,y:y+Math.cos(t)*d,t}}
+const halb=()=>S.spuren*LANE/2,spurMitte=i=>(i-(S.spuren-1)/2)*LANE;
+
+// ============ Zustand ============
+let me,verkehr,stats,pl,zeit,auto=true;const tasten=new Set();
+const FARBEN=['#3b82f6','#f5f5f5','#16a34a','#facc15','#111827','#9333ea','#64748b','#dc2626'];
+function neuesAuto(sMin,sMax){for(let n=0;n<25;n++){const spur=Math.floor(rnd()*S.spuren),d=spurMitte(spur),s=sMin+rnd()*(sMax-sMin);
+  if(Math.abs(s-me.s)<80)continue;if(verkehr.some(c=>Math.abs(c.d-d)<CW+2&&Math.abs(c.s-s)<45))continue;
+  const vW=S.vmin+rnd()*Math.max(0,S.vtop-S.vmin);return{s,d,ziel:d,v:vW,vW,vd:0,f:FARBEN[Math.floor(rnd()*FARBEN.length)],wT:2+rnd()*6,rel:s-me.s,kt:0}}return null}
+const sollAnzahl=()=>Math.round(S.dichte/100*14*S.spuren*2.8);
+function reset(seed){rnd=seed?seeded(seed):Math.random;lb=0;LX=[0];LY=[0];LT=[-Math.PI/2];
+ me={s:0,d:spurMitte(Math.floor(S.spuren/2)),psi:0,v:60,k:0};verkehr=[];zeit=0;
+ stats={weg:0,t:0,max:0,ueb:0,kol:0,ms:0};pl={d:0,Lt:30,sH:0,vErl:1e9,grund:'Freie Fahrt',pfad:null};
+ for(let n=sollAnzahl();n>0;n--){const c=neuesAuto(-300,2500);if(c)verkehr.push(c)}}
+
+// ============ Verkehr: hält Abstand (IDM), wechselt ab und zu die Spur ============
+function vorder(c,d){let best=null,bg=1e9;for(const o of verkehr)if(o!==c&&Math.abs(o.d-d)<CW+1&&o.s>c.s&&o.s-c.s<bg){bg=o.s-c.s;best=o}
+ if(c!==me&&Math.abs(me.d-d)<CW+1&&me.s>c.s&&me.s-c.s<bg){bg=me.s-c.s;best=me}return[best,bg-CL]}
+function hinter(c,d){let bg=1e9,best=null;for(const o of verkehr)if(o!==c&&Math.abs(o.d-d)<CW+1&&o.s<c.s&&c.s-o.s<bg){bg=c.s-o.s;best=o}
+ if(Math.abs(me.d-d)<CW+1&&me.s<c.s&&c.s-me.s<bg){bg=c.s-me.s;best=me}return[best,bg-CL]}
+function idm(c,l,gap){const A=22,B=45,ds=4+c.v*.6+(l?c.v*(c.v-l.v)/(2*Math.sqrt(A*B)):0);return clamp(A*(1-(c.v/c.vW)**4-(l?(Math.max(ds,0)/Math.max(gap,.5))**2:0)),-130,A)}
+function verkehrSchritt(dt){
+ for(const c of verkehr){const[l,gap]=vorder(c,c.d);c.v=Math.max(0,c.v+idm(c,l,gap)*dt);c.s+=c.v*dt;
+  c.wT-=dt;if(S.wechsel&&c.wT<=0&&c.ziel===c.d){c.wT=1.5+rnd()*3;
+   if(l&&gap<110&&l.v<c.vW-5){const spur=Math.round(c.d/LANE+(S.spuren-1)/2);for(const r of rnd()<.5?[-1,1]:[1,-1]){const ns=spur+r;if(ns<0||ns>=S.spuren)continue;const nd=spurMitte(ns),[l2,g2]=vorder(c,nd),[h2,gh]=hinter(c,nd);
+    if(g2>gap+20&&g2>40&&gh>25+(h2?Math.max(0,h2.v-c.v)*1.5:0)){c.ziel=nd;break}}}}
+  if(c.ziel!==c.d){const r=c.ziel-c.d,st=7*dt;c.vd=Math.sign(r)*7;if(Math.abs(r)<=st){c.d=c.ziel;c.vd=0}else c.d+=Math.sign(r)*st}
+  if(c.kt>0)c.kt-=dt}
+ // hinten raus -> vorne wieder rein (und umgekehrt), Dichte nachregeln
+ for(let i=verkehr.length-1;i>=0;i--){const c=verkehr[i];if(c.s<me.s-350||c.s>me.s+2800)verkehr.splice(i,1)}
+ const soll=sollAnzahl();let versuche=0;while(verkehr.length<soll&&versuche++<6){const vorn=me.v>=(S.vmin+S.vtop)/2||rnd()<.7,c=vorn?neuesAuto(me.s+1700,me.s+2600):neuesAuto(me.s-340,me.s-250);if(c)verkehr.push(c)}
+ while(verkehr.length>soll){let fi=0;for(let i=1;i<verkehr.length;i++)if(Math.abs(verkehr[i].s-me.s)>Math.abs(verkehr[fi].s-me.s))fi=i;verkehr.splice(fi,1)}
+ // überholt / überholt worden
+ for(const c of verkehr){const r=c.s-me.s;if(c.rel>0&&r<=0)stats.ueb++;else if(c.rel<0&&r>=0)stats.ueb--;c.rel=r}}
+
+// ============ Planer (gleiche Logik wie im Roblox-Skript) ============
+function herm(d0,m0,d,Lt,s){const x=clamp(s/Lt,0,1);if(x>=1)return d;const x2=x*x,x3=x2*x;return d0+(d-d0)*(3*x2-2*x3)+Lt*m0*(x3-2*x2+x)}
+function pfad(d0,m0,d,Lt,sH,s){if(!sH)return herm(d0,m0,d,Lt,s);if(s<sH)return herm(d0,m0,d0,sH,s);return herm(d0,0,d,Lt,s-sH)}
+const hermKmax=(dd,m0,Lt)=>Math.max(Math.abs(6*dd-4*Lt*m0),Math.abs(-6*dd+2*Lt*m0))/(Lt*Lt);
+function plane(vW){
+ const t0=performance.now(),v=Math.max(me.v,5),H=Math.max(160,v*3),T=H/v,qG=GRIP*.92,LtN=Math.max(20,v*.8),dLim=halb()-CW/2-.4;
+ const d0=me.d,m0=Math.tan(clamp(me.psi,-1,1)),kR=Math.abs(kurve(me.s)),luecke=3+.15*v,marg=1+v*.004;
+ const nahe=verkehr.filter(c=>c.s-me.s>-150&&c.s-me.s<H+c.v*T).sort((a,b)=>b.s-a.s); // erst die vorne: deren Bremsen zählt für die dahinter
+ const dset=new Set([d0,pl.d]);for(let i=0;i<S.spuren;i++)dset.add(spurMitte(i));for(let d=-dLim;d<=dLim+.01;d+=2)dset.add(d);
+ // Lücken genau treffen: direkt neben jedem Auto voraus und mittig zwischen zweien
+ const lu=nahe.filter(c=>c.s>me.s).sort((a,b)=>a.s-b.s).slice(0,6);
+ for(const a of lu){dset.add(a.ziel-(CW+.9));dset.add(a.ziel+(CW+.9));for(const b of lu)if(b.ziel>a.ziel&&Math.abs(b.s-a.s)<60&&b.ziel-a.ziel<2*CW+8)dset.add((a.ziel+b.ziel)/2)}
+ const kand=[];for(let d of dset){d=clamp(d,-dLim,dLim);kand.push([d,LtN]);const dd=Math.abs(d-d0);if(dd>.5){const LtK=Math.max(8,Math.sqrt(6*dd*v*v/qG));if(LtK<LtN*.8)kand.push([d,LtK]);else if(LtK>LtN*1.2)kand.push([d,Math.min(LtK*1.15,H*.8)])}}
+ let best=null;
+ const bewerte=(d,Lt,sH)=>{let vErl=vW,grund=null,hinten=false,rand=false;
+  const km=(sH?Math.max(hermKmax(0,m0,sH),hermKmax(d-d0,0,Lt)):hermKmax(d-d0,m0,Lt))+kR,vS=km>1e-5?Math.sqrt(qG/km):1e9;
+  for(let x=0;x<=Math.min(H,Lt+sH+10);x+=8)if(Math.abs(pfad(d0,m0,d,Lt,sH,x))>dLim+.3){rand=true;break}
+  for(const c of nahe){const rel=c.s-me.s,vi=rel>0?v:Math.max(5,Math.min(v,vS,vErl)),dv=c.v-vi,Lm=rel>0?CL+luecke:CL+2; // vorne: auch der Sicherheitsabstand zähltlet t1,t2;
+   if(Math.abs(dv)<1e-3){if(Math.abs(rel)>=Lm)continue;t1=0;t2=T}else{const a=(-Lm-rel)/dv,b=(Lm-rel)/dv;t1=Math.max(0,Math.min(a,b));t2=Math.min(T,Math.max(a,b));if(t1>t2)continue}
+   const quer=t=>Math.abs(pfad(d0,m0,d,Lt,sH,vi*t)-(c.ziel===c.d?c.d:c.d+Math.sign(c.ziel-c.d)*Math.min(Math.abs(c.ziel-c.d),7*t)));
+   const schraeg=t=>CL/2*Math.min(1,Math.abs(pfad(d0,m0,d,Lt,sH,vi*t+2)-pfad(d0,m0,d,Lt,sH,vi*t))/2); // schräg im Spurwechsel = breiter
+   // Konflikt = zu nah UND nicht gerade dabei wegzufahren (sonst wäre jede Linie "blockiert", sobald ein Auto daneben ist)
+   let treffer=-1,hart=false;for(let t=Math.max(0,t1-.25);t<=Math.min(T,t2+.25);t+=.04){const q=quer(t);
+    const ex=schraeg(t),weg=quer(t+.04)>q+1e-3;if(Math.abs(rel+dv*t)<CL+1&&q<CW+.4+ex&&(t>.1||!weg||(rel>0&&dv<0))){ /* schon daneben (jetzt) und weg davon: erlaubt */hart=true;if(treffer<0)treffer=t;break} // würde wirklich berühren
+    if(treffer<0&&q<CW+marg+ex&&!weg)treffer=t}                     // zu nah und nicht gerade dabei wegzufahren
+   if(treffer<0)continue;
+   const frei=rel-CL;if(rel>0){const vH=frei>=luecke?c.v+Math.sqrt(2*BRK*.8*(frei-luecke)):Math.max(0,c.v-(luecke-frei)*1.5); /* unter dem Sicherheitsabstand: etwas langsamer als der Vordermann, nicht aufrücken */if(vH<vErl){vErl=vH;grund='Folge Fahrzeug'}}
+   if(rel>0){if(hart&&Math.max(0,v-c.v)**2/(2*Math.max(frei-1,.1))>BRK*.9)hinten=true} /* vorne: tabu nur, wenn Bremsen nicht mehr reicht */
+   else if(hart||Math.abs(rel+dv*treffer)<CL+1.5)hinten=true} // daneben oder dahinter: diese Linie ist tabu
+  if(vS<vErl){vErl=vS;grund=grund||'Ausweichen'}
+  const spurAb=Math.abs(d-spurMitte(clamp(Math.round(d/LANE+(S.spuren-1)/2),0,S.spuren-1)));
+  const kosten=(vW-vErl)*5+Math.abs(d-d0)*.2+spurAb*.4+Math.abs(d-pl.d)*.1+((Math.abs(pl.d-d0)>2&&Math.abs(d-d0)>2&&(d>d0)!==(pl.d>d0))?25:0)+(sH?2:0)+(hinten?500:0)+(rand?200:0);
+  const k={d,Lt,sH,vErl,grund,kosten};if(!best||kosten<best.kosten)best=k};
+ for(const[d,Lt]of kand)bewerte(d,Lt,0);
+ if(best.vErl<vW-2)for(const sH of[20,45])if(sH<H*.6)for(let d=-dLim;d<=dLim+.01;d+=2){const dd=Math.abs(d-d0);if(dd>=1.5){bewerte(d,LtN,sH);const LtK=Math.max(8,Math.sqrt(6*dd*v*v/qG));if(LtK<LtN*.8)bewerte(d,LtK,sH)}}
+ pl.d=best.d;pl.Lt=best.Lt;pl.sH=best.sH;pl.vErl=best.vErl;pl.grund=best.grund;pl.d0=d0;pl.m0=m0;
+ stats.ms+=(performance.now()-t0-stats.ms)*.05}
+
+// ============ Fahren ============
+function fahre(dt){
+ const v=me.v,vMax=S.vmax;let vZ=vMax,grund='Freie Fahrt';const beg=(x,w)=>{if(x<vZ){vZ=x;grund=w}};
+ // Kurven voraus: so schnell, wie die Haftung erlaubt, mit Bremsweg
+ for(let x=10;x<=Math.max(200,v*v/(2*BRK)+80);x+=10){const k=Math.abs(kurve(me.s+x));if(k>1e-6)beg(Math.sqrt(Math.sqrt(GRIP*.92/k)**2+2*BRK*.8*Math.max(0,x-v*LATENZ)),'Kurve voraus')}
+ plane(vZ);if(pl.vErl<vZ){vZ=pl.vErl;grund=pl.grund||'Hindernis'}
+ if(Math.abs(pl.d-me.d)>3&&grund==='Freie Fahrt')grund='Weiche aus';
+ // Lenken: Zielpunkt auf der geplanten Linie (an der vorhergesagten Position)
+ const tau=dt+LATENZ,dP=me.d+v*Math.sin(me.psi)*tau,L=clamp(12+v*.3,12,70),o=pfad(pl.d0,pl.m0,pl.d,pl.Lt,pl.sH,L+v*tau);
+ const alpha=Math.atan2(o-dP,L)-me.psi;let kSoll=2*Math.sin(alpha)/L+kurve(me.s+v*tau);
+ if(v>1)kSoll=clamp(kSoll,-GRIP*1.05/(v*v),GRIP*1.05/(v*v));
+ const aSoll=clamp((vZ-v)/.3,-BRK,ENG);return{k:kSoll,a:aSoll,grund}}
+
+let grundAnz='Freie Fahrt';
+function schritt(dt){
+ zeit+=dt;verkehrSchritt(dt);
+ let kSoll,aSoll;
+ if(auto){const r=fahre(dt);kSoll=r.k;aSoll=r.a;grundAnz=r.grund}
+ else{const g=(tasten.has('ArrowUp')||tasten.has('w'))?ENG:(tasten.has('ArrowDown')||tasten.has('s'))?-BRK:-3,lr=((tasten.has('ArrowRight')||tasten.has('d'))?1:0)-((tasten.has('ArrowLeft')||tasten.has('a'))?1:0);
+  kSoll=kurve(me.s)+lr*Math.min(.04,GRIP*.9/Math.max(me.v*me.v,1));aSoll=g;grundAnz='Manuell'}
+ // echtes Auto: Lenkung mit Verzögerung, Haftgrenze, Motor wird oben raus schwächer, Bremse
+ me.k+=(kSoll-me.k)*Math.min(1,dt/.08);const v=me.v;let k=me.k;if(v*v*Math.abs(k)>GRIP)k=Math.sign(k)*GRIP/(v*v);
+ const aMot=ENG*Math.max(0,1-(v/S.vmax)**2);me.v=Math.max(0,v+(aSoll>=0?Math.min(aSoll,aMot):Math.max(aSoll,-BRK))*dt-.0002*v*v*dt*0);
+ const kr=kurve(me.s),ds=me.v*Math.cos(me.psi)/(1-me.d*kr);me.s+=ds*dt;me.d+=me.v*Math.sin(me.psi)*dt;me.psi+=(me.v*k-kr*ds)*dt;
+ // Leitplanke
+ const hl=halb()+2-CW/2;if(Math.abs(me.d)>hl){me.d=Math.sign(me.d)*hl;me.psi*=.3;me.v*=.97}
+ // Berührung mit Verkehr
+ for(const c of verkehr)if(Math.abs(c.s-me.s)<CL&&Math.abs(c.d-me.d)<CW){if(c.kt<=0&&Math.abs(me.v-c.v)+Math.abs(me.v*Math.sin(me.psi)-c.vd)>2){stats.kol++;(stats.log=stats.log||[]).push({t:+zeit.toFixed(2),v:Math.round(me.v),cv:Math.round(c.v),ds:+(c.s-me.s).toFixed(1),dd:+(c.d-me.d).toFixed(1),meD:+me.d.toFixed(1),cZiel:c.ziel,cD:+c.d.toFixed(1),plD:+pl.d.toFixed(1),grund:grundAnz,psi:+me.psi.toFixed(3)})}c.kt=1;
+   if(c.s>me.s){me.v=Math.min(me.v,c.v*.95);me.s=Math.min(me.s,c.s-CL)}else{c.v=Math.min(c.v,me.v*.95);c.s=Math.min(c.s,me.s-CL)}}
+ if(lb*ST<me.s-600){const weg=Math.floor((me.s-500)/ST)-lb;LX.splice(0,weg);LY.splice(0,weg);LT.splice(0,weg);lb+=weg}
+ stats.weg+=me.v*dt;stats.t+=dt;stats.max=Math.max(stats.max,me.v)}
+
+// ============ Zeichnen ============
+const cv=$('cv'),ctx=cv.getContext('2d');let dpr=1,W=0,Hh=0,zoom=1;
+function groesse(){dpr=Math.min(2,devicePixelRatio||1);W=innerWidth;Hh=innerHeight;cv.width=W*dpr;cv.height=Hh*dpr}addEventListener('resize',groesse);groesse();
+function autoZ(s,d,psi,farbe,rand){const p=welt(s,d);ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.t+psi);ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(-CL/2+1,-CW/2+1,CL,CW);
+ ctx.fillStyle=farbe;ctx.beginPath();ctx.roundRect(-CL/2,-CW/2,CL,CW,2);ctx.fill();if(rand){ctx.strokeStyle=rand;ctx.lineWidth=1.2;ctx.stroke()}
+ ctx.fillStyle='rgba(20,25,35,.75)';ctx.fillRect(CL/2-5.5,-CW/2+1,3,CW-2);ctx.fillRect(-CL/2+1.5,-CW/2+1.2,2.2,CW-2.4);ctx.restore()}
+function zeichne(){
+ const v=me.v,sicht=Math.max(260,v*2.6+120);zoom+=((Hh*.78)/sicht-zoom)*.05;
+ const p=welt(me.s,me.d);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#3f6b3a';ctx.fillRect(0,0,W,Hh);
+ ctx.translate(W/2,Hh*.74);ctx.scale(zoom,zoom);ctx.rotate(-(p.t+Math.PI/2));ctx.translate(-p.x,-p.y);
+ const s0=me.s-Hh*.3/zoom-40,s1=me.s+Hh*.8/zoom+40,h=halb();
+ ctx.fillStyle='#4b4d55';ctx.beginPath();for(let s=s0;s<=s1;s+=8){const q=welt(s,-h-3);s===s0?ctx.moveTo(q.x,q.y):ctx.lineTo(q.x,q.y)}for(let s=s1;s>=s0;s-=8){const q=welt(s,h+3);ctx.lineTo(q.x,q.y)}ctx.fill();
+ ctx.strokeStyle='#c9ccd3';ctx.lineWidth=1.2;for(const d of[-h-1,h+1]){ctx.beginPath();for(let s=s0;s<=s1;s+=8){const q=welt(s,d);s===s0?ctx.moveTo(q.x,q.y):ctx.lineTo(q.x,q.y)}ctx.stroke()}
+ ctx.strokeStyle='rgba(255,255,255,.75)';ctx.lineWidth=.9;const a0=Math.floor(s0/30)*30;
+ for(let i=1;i<S.spuren;i++){const d=-h+i*LANE;ctx.beginPath();for(let s=a0;s<s1;s+=30){const q=welt(s,d),r=welt(s+12,d);ctx.moveTo(q.x,q.y);ctx.lineTo(r.x,r.y)}ctx.stroke()}
+ if(S.linie&&auto){ctx.strokeStyle='rgba(235,140,30,.9)';ctx.lineWidth=2.2;ctx.beginPath();const Hp=Math.max(160,v*3);for(let x=0;x<=Hp;x+=6){const q=welt(me.s+x,pfad(pl.d0??me.d,pl.m0??0,pl.d,pl.Lt,pl.sH,x));x?ctx.lineTo(q.x,q.y):ctx.moveTo(q.x,q.y)}ctx.stroke()}
+ for(const c of verkehr)if(c.s>s0-20&&c.s<s1+20)autoZ(c.s,c.d,Math.atan2(c.vd,Math.max(c.v,1)),c.f,c.kt>0?'#ff3b3b':null);
+ autoZ(me.s,me.d,me.psi,'#eb8c1e','#fff');
+ $('z1').textContent=`${auto?'Autopilot':'Manuell'} · Highway · ${Math.round(me.v*1.008)} km/h`;
+ $('z2').textContent=`${grundAnz} · ${S.spuren} Spuren · ${verkehr.length} Autos in der Nähe`;
+ $('s-avg').textContent=Math.round(stats.weg/Math.max(stats.t,.01))+' km/h';$('s-max').textContent=Math.round(stats.max)+' km/h';$('s-ueb').textContent=stats.ueb;
+ $('s-kol').textContent=stats.kol;$('s-km').textContent=(stats.weg/1000).toFixed(1)+' km';$('s-ms').textContent=stats.ms.toFixed(2)+' ms'}
+
+// ============ Bedienung ============
+function regler(){for(const id of['dichte','vmax','vmin','vtop','spuren'])S[id]=+$(id).value;
+ if(S.vmin>S.vtop){S.vtop=S.vmin;$('vtop').value=S.vmin}
+ S.wechsel=$('wechsel').checked;S.linie=$('linie').checked;
+ $('o-dichte').textContent=S.dichte+' % (~'+(S.dichte/100*14).toFixed(1)+' Autos/km je Spur)';$('o-vmax').textContent=S.vmax+' km/h';
+ $('o-vmin').textContent=S.vmin+' km/h';$('o-vtop').textContent=S.vtop+' km/h';$('o-spuren').textContent=S.spuren}
+for(const id of['dichte','vmax','vmin','vtop','wechsel','linie'])$(id).addEventListener('input',()=>{regler();for(const c of verkehr)c.vW=Math.min(Math.max(c.vW,S.vmin),Math.max(S.vmin,S.vtop))});
+$('spuren').addEventListener('input',()=>{regler();reset()});
+$('neu').onclick=()=>{regler();reset()};
+$('klapp').onclick=()=>{const zu=$('panel').classList.toggle('zu');$('klapp').textContent=zu?'Auf':'Zu'};
+const schalte=()=>{auto=!auto;$('an').textContent=auto?'Stop':'Autopilot';$('an').style.background=auto?'#eb8c1e':'#1e1e24'};
+$('an').onclick=schalte;
+addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='Space'){schalte();e.preventDefault();return}tasten.add(e.key.length===1?e.key.toLowerCase():e.key);if(e.key.startsWith('Arrow'))e.preventDefault()});
+addEventListener('keyup',e=>tasten.delete(e.key.length===1?e.key.toLowerCase():e.key));
+if(matchMedia('(max-width:720px)').matches){$('panel').classList.add('zu');$('klapp').textContent='Auf'}
+
+regler();reset();
+let letzte=performance.now(),rest=0;
+function loop(t){rest+=Math.min(.1,(t-letzte)/1000);letzte=t;while(rest>=1/120){schritt(1/120);rest-=1/120}zeichne();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+// Test ohne Bild: __test({sek, seed, ...Einstellungen}) -> Messwerte
+const S0={...S};window.__test=o=>{Object.assign(S,S0,o||{});reset(o&&o.seed||1);auto=true;let min=1e9;const n=Math.round((o&&o.sek||60)*120);const spur=[];for(let i=0;i<n;i++){schritt(1/120);if(i>240)min=Math.min(min,me.v);if(o.trace&&i%(o.jeder||30)===0&&i/120>=(o.ab||0))spur.push([+(i/120).toFixed(2),Math.round(me.v),+me.d.toFixed(1),grundAnz,+pl.d.toFixed(1),Math.round(pl.vErl),+pl.Lt.toFixed(0),pl.sH,+me.psi.toFixed(3),verkehr.filter(c=>c.s>me.s-30&&c.s<me.s+(o.weit||200)).map(c=>Math.round(c.s-me.s)+'/'+c.d.toFixed(0)+'/'+Math.round(c.v)).join(' ')])}
+ return{avg:Math.round(stats.weg/stats.t),max:Math.round(stats.max),vmin:Math.round(min),ueb:stats.ueb,kol:stats.kol,ms:+stats.ms.toFixed(3),log:stats.log,spur:o.trace?spur:undefined}};
+})();
+</script>
+</body>
+</html>
