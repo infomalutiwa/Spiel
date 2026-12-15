@@ -57,7 +57,7 @@ local CONFIG = {
 			rennlinie = true,  spurToleranz = 0,   zeitGewicht = 4, abweichGewicht = 0.5, sicherheit = 0.2, ampeln = true, reserve = 1.04, kuppenLast = 0.2, personen = false,
 			farbe = Color3.fromRGB(210, 60, 60) },
 		{ name = "Highway", tempo = 1.0, querBeschl = 999, bremsBeschl = 999, zeitLuecke = 0.3, minLuecke = 3,
-			rennlinie = true,  spurToleranz = 0,   zeitGewicht = 5, abweichGewicht = 0.3, sicherheit = 0.2, ampeln = false, reserve = 1.04, kuppenLast = 0.2, personen = false,
+			rennlinie = false, spurToleranz = 2.5,   zeitGewicht = 5, abweichGewicht = 0.3, sicherheit = 0.2, ampeln = false, reserve = 1.04, kuppenLast = 0.2, personen = false,
 			endlos = true, ausweichMax = 16, stufeMax = 0.5,
 			farbe = Color3.fromRGB(235, 140, 30) },
 	},
@@ -169,8 +169,30 @@ local function erstelleProfil(sitz)
 			+ math.abs(mitte.UpVector:Dot(r)) * groesse.Y
 			+ math.abs(mitte.LookVector:Dot(r)) * groesse.Z
 	end
-	local laenge = math.clamp(ausdehnung(cf.LookVector), 4, 60)
-	local breite = math.clamp(ausdehnung(cf.RightVector), 3, 30)
+	local laenge, breite = ausdehnung(cf.LookVector), ausdehnung(cf.RightVector)
+	-- Abstehende Deko-Meshes (oft ohne Kollision) machen die Box viel zu groß: nur Teile mit Kollision messen
+	local lMin, lMax, bMin, bMax = math.huge, -math.huge, math.huge, -math.huge
+	for _, t in ipairs(auto:GetDescendants()) do
+		if t:IsA("BasePart") and t.CanCollide then
+			local function halb(r)
+				return (math.abs(t.CFrame.RightVector:Dot(r)) * t.Size.X + math.abs(t.CFrame.UpVector:Dot(r)) * t.Size.Y
+					+ math.abs(t.CFrame.LookVector:Dot(r)) * t.Size.Z) / 2
+			end
+			local rel = t.Position - cf.Position
+			local l, b = rel:Dot(cf.LookVector), rel:Dot(cf.RightVector)
+			local hl, hb = halb(cf.LookVector), halb(cf.RightVector)
+			lMin, lMax = math.min(lMin, l - hl), math.max(lMax, l + hl)
+			bMin, bMax = math.min(bMin, b - hb), math.max(bMax, b + hb)
+		end
+	end
+	if lMax > lMin and lMax - lMin < laenge then
+		laenge = lMax - lMin
+		mitte = CFrame.new(cf.Position + cf.LookVector * ((lMin + lMax) / 2) + cf.RightVector * ((bMin + bMax) / 2))
+	end
+	if bMax > bMin and bMax - bMin < breite then breite = bMax - bMin end
+	local festL, festB = attr("AutopilotLaenge", auto, sitz), attr("AutopilotBreite", auto, sitz)
+	laenge = math.clamp(type(festL) == "number" and festL or laenge, 4, 60)
+	breite = math.clamp(type(festB) == "number" and festB or breite, 3, 14)
 	local maxFest = attr("AutopilotMaxTempo", auto, sitz)
 	local maxTempo = type(maxFest) == "number" and maxFest or sitz.MaxSpeed
 	if type(maxTempo) ~= "number" or maxTempo < 5 then maxTempo = 80 end -- unbekannt: vorsichtig starten, er lernt das echte Höchsttempo
@@ -875,9 +897,9 @@ local function strassenSpur(pos, dir, laenge, version, stufe)
 		end
 		local ziel = vorn + quer * (mitte * ABST)
 		local neu = einheit(flach(ziel - p))
-		if neu:Dot(r) < math.cos(math.rad(20)) then -- höchstens 20° pro Schritt drehen
+		if neu:Dot(r) < math.cos(math.rad(10)) then -- höchstens 10° pro 12 Studs drehen (Radius ab ~70 Studs)
 			local seite = neu:Dot(quer) > 0 and 1 or -1
-			neu = (r * math.cos(math.rad(20)) + quer * seite * math.sin(math.rad(20))).Unit
+			neu = (r * math.cos(math.rad(10)) + quer * seite * math.sin(math.rad(10))).Unit
 		end
 		y = hy[math.floor(mitte + 0.5)] or hy[anker]
 		p = Vector3.new(p.X, y, p.Z) + neu * schritt
@@ -1073,9 +1095,14 @@ local masse = setmetatable({}, { __mode = "k" }) -- [BasePart] = { L, B }
 local function autoMasse(teil)
 	local m = masse[teil]
 	if m then return m end
-	local mdl = teil:IsA("VehicleSeat") and autoModell(teil) or teil:FindFirstAncestorOfClass("Model")
-	local g = (mdl and mdl:IsA("Model")) and mdl:GetExtentsSize() or teil.Size
-	m = { L = math.clamp(math.max(g.X, g.Z), 4, 60), B = math.clamp(math.min(g.X, g.Z), 3, 20) }
+	local g
+	if not teil:IsA("VehicleSeat") and math.max(teil.Size.X, teil.Size.Z) >= 6 then
+		g = teil.Size -- Bezugsteil ist schon die Karosserie: genauer als die Box ums Modell (Schatten, Deko)
+	else
+		local mdl = teil:IsA("VehicleSeat") and autoModell(teil) or teil:FindFirstAncestorOfClass("Model")
+		g = (mdl and mdl:IsA("Model")) and mdl:GetExtentsSize() or teil.Size
+	end
+	m = { L = math.clamp(math.max(g.X, g.Z), 4, 40), B = math.clamp(math.min(g.X, g.Z), 3, 12) }
 	masse[teil] = m
 	return m
 end
@@ -1086,12 +1113,33 @@ local function npcTeil(obj) -- Bezugspunkt eines NPC-Autos (Model: PrimaryPart, 
 	return nil
 end
 
+-- Tempo aus der Bewegung: Verkehr, der per CFrame geschoben wird, hat AssemblyLinearVelocity = 0
+local spuren = setmetatable({}, { __mode = "k" }) -- [BasePart] = { p, t, v }
+local function gemessenesTempo(teil)
+	local vel = flach(teil.AssemblyLinearVelocity)
+	local jetzt, p = os.clock(), teil.Position
+	local sp = spuren[teil]
+	if not sp then
+		spuren[teil] = { p = p, t = jetzt, v = nil }
+		return vel.Magnitude > 0.5 and vel or nil -- Tempo noch unbekannt: erst beim nächsten Blick
+	end
+	local dt = jetzt - sp.t
+	if dt >= 0.03 then
+		local neu = flach(p - sp.p) / dt
+		if neu.Magnitude > 600 then neu = vel end -- teleportiert (neu gespawnt): nicht als Tempo werten
+		sp.v = sp.v and sp.v:Lerp(neu, math.min(1, dt / 0.1)) or neu -- erster Messwert direkt, danach glätten
+		sp.p, sp.t = p, jetzt
+	end
+	return vel.Magnitude > 0.5 and vel or sp.v
+end
+
 local function sammleAgenten(start, v, horizont)
 	local nahe = {}
 	local reichweite = 40 + (v + 30) * horizont
 	local function rein(teil, r, auto, npc)
-		if istEigen(teil) then return end
-		local vel = flach(teil.AssemblyLinearVelocity)
+		if istEigen(teil) or math.abs(teil.Position.Y - start.Y) > 15 then return end -- andere Ebene (Brücke, Tunnel)
+		local vel = gemessenesTempo(teil)
+		if not vel then return end
 		-- NPC-Autos auch im Stand: sie haben oft keine Kollision, kein Strahl sieht sie. Der Rest nur in Bewegung.
 		if (npc or vel.Magnitude > 1) and flach(teil.Position - start).Magnitude < reichweite then
 			local m = auto and autoMasse(teil)
@@ -1523,6 +1571,9 @@ local function fahre(dt)
 		zeile2.Text = "Route wird berechnet …"
 		return
 	end
+	-- Diesen Schritt mit der Route zu Ende fahren, mit der er begonnen hat: berechneRoute/stop können
+	-- sie unterwegs ersetzen oder löschen (z. B. "Keine Straße gefunden" ohne zu warten)
+	local route = route
 	local punkte, S = route.punkte, route.S
 	if not amBoden and math.abs(tempo) > 5 then -- Sprung/Kuppe: nicht lenken, kein Gas (sonst dreht er durch beim Landen)
 		sitzSetzen(sitz, 0, lenkenAlt * 0.5)
@@ -1576,7 +1627,10 @@ local function fahre(dt)
 	if not endlos and segIdx == #punkte - 1 and flach(punkte[#punkte] - pos).Magnitude < CONFIG.ZIEL_RADIUS and math.abs(tempo) < 1 then
 		stop(m.endlos and "Straße zu Ende – Autopilot aus" or "Ziel erreicht (so nah wie möglich)", not m.endlos) return
 	end
-	if besteDist > CONFIG.NEUBERECHNEN_ABWEICHUNG and jetzt - letzteBerechnung > 3 then berechneRoute() end
+	if besteDist > CONFIG.NEUBERECHNEN_ABWEICHUNG and jetzt - letzteBerechnung > 3 then
+		berechneRoute()
+		if not aktiv then return end
+	end
 
 	local vMax = profil.maxTempo * m.tempo
 	local vZiel, grund = vMax, "Freie Fahrt"
@@ -1628,7 +1682,10 @@ local function fahre(dt)
 	if route.limits[segIdx] then begrenze(route.limits[segIdx], "Tempolimit") end
 	local restStrecke = S[#punkte] - sAuto
 	-- Straße weiter voraus. Erst wenn die letzte Berechnung fertig ist: sie braucht über 1 s, ein Neustart würde sie jedes Mal abbrechen
-	if endlos and restStrecke < CONFIG.HIGHWAY_LAENGE * 0.5 and fertigVersion == routenVersion then berechneRoute() end
+	if endlos and restStrecke < CONFIG.HIGHWAY_LAENGE * 0.5 and fertigVersion == routenVersion then
+		berechneRoute()
+		if not aktiv then return end
+	end
 	local i0 = math.min(segIdx + 1, #punkte)
 	if d0 < route.minOff[i0] - 3 or d0 > route.maxOff[i0] + 3 then begrenze(vMax * 0.5, "Zurück zur Route") end
 
@@ -1693,6 +1750,7 @@ local function fahre(dt)
 		planer.dichtSeit = 0
 		table.insert(sperren, { pos = planer.blockiert or planer.allesZu, bis = jetzt + CONFIG.SPERR_ZEIT })
 		berechneRoute()
+		if not aktiv then return end
 	end
 
 	-- 5) LENKEN: Zielpunkt auf der gewählten Linie, Soll-Krümmung (Pure Pursuit an der vorhergesagten
@@ -1767,6 +1825,7 @@ local function fahre(dt)
 		if befreien.danachNeu then
 			befreien.danachNeu = false
 			berechneRoute()
+			if not aktiv then return end
 		end
 		if (vZiel > 3 or grund == "Hindernis") and math.abs(tempo) < 1 then stehtSeit += dt else stehtSeit = 0 end
 		if stehtSeit > 2.5 then

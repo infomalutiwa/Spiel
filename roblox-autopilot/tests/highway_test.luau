@@ -52,4 +52,16 @@ pruefe(not p.tabu and math.abs(p.d - 1) < 2.5 and p.vErlaubt >= 110, "Lücke rei
 p = lauf({ auto(170, -7, 40), auto(170, 7, 40), auto(170, -19, 40), auto(170, 19, 40) })
 pruefe(p.vErlaubt < 100, "Lücke zu eng: nicht durchquetschen, bremsen", p)
 
+-- Verkehr, der per CFrame geschoben wird (AssemblyLinearVelocity = 0): Tempo aus der Bewegung messen
+local npcTeil = { Position = Vector3.new(0, 0, 0), AssemblyLinearVelocity = Vector3.zero }
+local ersterBlick = gemessenesTempo(npcTeil)
+pruefe(ersterBlick == nil, "erster Blick: Tempo unbekannt, nicht als stehend werten", p)
+for k = 1, 10 do
+	UHR = k / 60
+	npcTeil.Position = Vector3.new(100 * UHR, 0, 0) -- 100 Studs/s
+	gemessenesTempo(npcTeil)
+end
+local gemessen = gemessenesTempo(npcTeil)
+pruefe(gemessen and math.abs(gemessen.X - 100) < 5, ("CFrame-Verkehr: Tempo gemessen (%.0f statt 100)"):format(gemessen and gemessen.X or -1), p)
+
 if fehler == 0 then print("Alle Highway-Tests ok") else print(fehler .. " Fehler") error("Highway-Tests fehlgeschlagen") end

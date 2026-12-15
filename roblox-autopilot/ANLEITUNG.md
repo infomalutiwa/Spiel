@@ -90,7 +90,7 @@ Autos ohne VehicleSeat (NPC-Verkehr) findet er so:
 - Tag `AutopilotVerkehr` am Auto-Modell (oder an einem Part), oder
 - Ordner-Namen in `CONFIG.VERKEHR_ORDNER` eintragen, z. B. `{ "TrafficFolder" }`: jedes Model darin ist ein Auto
 
-Position: `PrimaryPart` des Modells (sonst das erste Part). Größe misst er aus dem Modell. Die Autos dürfen CanCollide aus haben; er sieht sie über die Liste, nicht per Strahl. Alle Strahlen nutzen `RespectCanCollide`: unsichtbare Trigger ohne Kollision sind weder Wand noch Boden.
+Position: `PrimaryPart` des Modells (sonst das erste Part). Größe: vom PrimaryPart, wenn es die Karosserie ist, sonst aus dem Modell. Tempo: aus `AssemblyLinearVelocity`, oder gemessen aus der Bewegung, wenn der Verkehr per CFrame geschoben wird. Autos mehr als 15 Studs höher oder tiefer (Brücke, Tunnel) zählen nicht. Die Autos dürfen CanCollide aus haben; er sieht sie über die Liste, nicht per Strahl. Alle Strahlen nutzen `RespectCanCollide`: unsichtbare Trigger ohne Kollision sind weder Wand noch Boden.
 
 ## Optional: besser fahren auf deiner Map
 **Straßen** (empfohlen; Ordner-Attribut `StrassenBreite` = wie breit die Straße ist, dann schneidet der Rennmodus nur innerhalb der Straße, dann fährt er auf der Spur statt quer übers Gras):
@@ -107,7 +107,7 @@ Position: `PrimaryPart` des Modells (sonst das erste Part). Größe misst er aus
 
 **Gelände:** Straßen dürfen steigen, fallen und schräg sein. Die Punkte im Ordner `AutopilotStrassen` einfach auf die Fahrbahn legen; die Höhe misst er selbst per Strahl nach unten.
 
-**Pro Auto (Attribute am Modell oder Sitz):** `AutopilotMaxTempo`, `AutopilotRadstand`, `AutopilotLenkwinkel` (Grad).
+**Pro Auto (Attribute am Modell oder Sitz):** `AutopilotMaxTempo`, `AutopilotRadstand`, `AutopilotLenkwinkel` (Grad), `AutopilotLaenge`, `AutopilotBreite` (Studs; sonst misst er die Teile mit Kollision, abstehende Deko zählt nicht).
 
 **Eigenes Fahrskript:** Liest es nicht `VehicleSeat.ThrottleFloat/SteerFloat`, dann lies die Sitz-Attribute `AutopilotGas`, `AutopilotLenkung`, `AutopilotAktiv`.
 
