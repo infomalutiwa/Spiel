@@ -128,7 +128,7 @@ const clamp=(x,a,b)=>x<a?a:x>b?b:x,glatt=x=>x*x*(3-2*x),hyp=Math.hypot;
 // ================= Welt =================
 const W=1600,H=1100,ROAD=17,LANE=7.5,SIDE=6;
 // echtes Auto – die KI kennt diese Werte nicht, sie lernt sie
-const VMAX=120,ENG=50,BRK=80,GRIP=95,OFFGRIP=.6,MAXST=.55,WB=9,CL=14,CW=7,SERVO=.07,LATENZ=.05,CONE_R=3.2,PED_R=2.3;
+const VMAX=220,ENG=160,BRK=80,GRIP=95,OFFGRIP=.6,MAXST=.55,WB=9,CL=14,CW=7,SERVO=.07,LATENZ=.05,CONE_R=3.2,PED_R=2.3;
 const MODI={
  chill:{name:'Chill',tempo:.55,quer:30,brems:22,zeitL:1.8,minL:12,renn:false,zeitG:1,abwG:4,abstG:3,wohl:8,sicher:2.5,reserve:.85,kuppe:.6,farbe:'#22a861'},
  normal:{name:'Normal',tempo:.8,quer:55,brems:40,zeitL:1.2,minL:9,renn:false,zeitG:1,abwG:2.5,abstG:2,wohl:5,sicher:1.2,reserve:.9,kuppe:.45,farbe:'#2f6fe4'},

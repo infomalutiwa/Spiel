@@ -159,8 +159,9 @@ local function erstelleProfil(sitz)
 	end
 	local laenge = math.clamp(ausdehnung(cf.LookVector), 4, 60)
 	local breite = math.clamp(ausdehnung(cf.RightVector), 3, 30)
-	local maxTempo = attr("AutopilotMaxTempo", auto, sitz) or sitz.MaxSpeed
-	if type(maxTempo) ~= "number" or maxTempo < 5 then maxTempo = 80 end
+	local maxFest = attr("AutopilotMaxTempo", auto, sitz)
+	local maxTempo = type(maxFest) == "number" and maxFest or sitz.MaxSpeed
+	if type(maxTempo) ~= "number" or maxTempo < 5 then maxTempo = 80 end -- unbekannt: vorsichtig starten, er lernt das echte Höchsttempo
 	local lenkGrad = attr("AutopilotLenkwinkel", auto, sitz)
 	local radstand = attr("AutopilotRadstand", auto, sitz)
 	local vorneWelt = mitte.Position + cf.LookVector * (laenge / 2)
@@ -177,6 +178,7 @@ local function erstelleProfil(sitz)
 		radstand = type(radstand) == "number" and radstand or laenge * 0.6,
 		maxLenk = math.rad(type(lenkGrad) == "number" and lenkGrad or 35),
 		maxTempo = maxTempo,
+		maxFest = type(maxFest) == "number", -- per Attribut vorgegeben: nicht verändern
 		vorneLokal = cf:PointToObjectSpace(mitte.Position + cf.LookVector * (laenge / 2)),
 		heckLokal = cf:PointToObjectSpace(mitte.Position - cf.LookVector * (laenge / 2)),
 	}
@@ -763,9 +765,9 @@ local function berechneRoute()
 			table.insert(P, stopps[#stopps] + Vector3.new(0.5, 0, 0.5))
 			table.insert(L, false)
 		end
-		local artText = {}
-		for a in pairs(arten) do table.insert(artText, a) end
-		artText = table.concat(artText, "+")
+		local artListe = {}
+		for a in pairs(arten) do table.insert(artListe, a) end
+		local artText = table.concat(artListe, "+")
 
 		-- Phase 1: sofort losfahren (Mittellinie, wenig Spielraum)
 		local Q, LQ = resample(P, L, CONFIG.LINIEN_ABSTAND)
@@ -805,9 +807,10 @@ local function neueKalibrierung()
 	local key = profil.auto:GetFullName()
 	if kalibrierCache[key] then return kalibrierCache[key] end
 	local g0 = math.tan(profil.maxLenk) / profil.radstand -- Startwert aus der Fahrzeuggeometrie
-	local k = { lenkGain = {}, beschl = {}, brems = {}, grip = 80, proben = 0 }
+	local gS = workspace.Gravity / 196.2 -- Spiele mit anderer Schwerkraft: Haftung und Bremse skalieren mit
+	local k = { lenkGain = {}, beschl = {}, brems = {}, grip = 80 * gS, proben = 0 }
 	for i = 1, KAL_BINS do
-		k.lenkGain[i], k.beschl[i], k.brems[i] = g0, 25, 35
+		k.lenkGain[i], k.beschl[i], k.brems[i] = g0, 25, 35 * gS
 	end
 	kalibrierCache[key] = k
 	return k
@@ -902,7 +905,7 @@ end
 -- Ist da ein Hindernis? Kreuzt gleich jemand? Wie viel Tempo kostet das? Wie weit weg von der Ideallinie?
 -- Gewählt wird die Linie mit den geringsten Kosten. Im Rennmodus kostet Tempoverlust viel und Ausweichen
 -- wenig: er fährt drumherum statt zu bremsen und überholt. Im Chill-Modus ist es umgekehrt.
-local planer = { d = 0, naechste = 0, vErlaubt = math.huge, grund = nil, Lt = 15, sH = 0, sAb = 0, m0 = 0, praez = 0.5,
+local planer = { d = 0, naechste = 0, vErlaubt = math.huge, grund = nil, Lt = 15, sH = 0, sAb = 0, m0 = 0, praez = 0.5, ms = 0,
 	alt = nil, altZeit = 0, dichtSeit = 0, ausgewichen = 0, gebremst = 0 }
 
 -- Ausweichkurve (Hermite): startet mit dem jetzigen Versatz d0 UND der jetzigen Schräglage m0 (keine Delle beim
@@ -947,10 +950,9 @@ local function plane(r, idx, sAuto, d0, m0, sensorStart, h, radius, tempo, vWuns
 	local LtN = math.max(14, v * 0.7)                  -- normaler Spurwechsel
 	local qG = querEff * 0.92
 	local nahe = sammleAgenten(sensorStart, v, CONFIG.VORHERSAGE_SEKUNDEN) -- 360°: alles rundherum, was sich bewegt
-	local vEff = math.max(v, 3)
 	local vPlan = math.max(3, (v + math.min(v, vWunsch)) / 2) -- Tempo, mit dem er dort wirklich ankommt
 	local luecke = m.minLuecke + m.zeitLuecke * v * 0.5
-	local rad = radius + math.min(planer.praez, 0.6) -- Sicherheitsabstand passt sich an, wie genau er gerade fährt
+	local rad = radius + math.min(planer.praez, 0.6) + v * 0.012 -- Sicherheitsabstand passt sich an, wie genau er gerade fährt
 	local hRest = (planer.sH > 0 and sAuto >= planer.sAb) and math.floor(math.max(0, planer.sH - (sAuto - planer.sAb)) + 0.5) or 0
 	local function punkt(d, Lt, s, sH)
 		local p, nrm, i = linienPunkt(r, idx, sAuto + s)
@@ -1163,6 +1165,12 @@ local function fahre(dt)
 	local eben = amBoden and math.abs(neigung) < 0.08 and math.abs(cf.RightVector.Y) < 0.08
 	if amBoden then
 		lerne(tempo, mess.aGlatt + g * neigung, kappaM, beta, math.abs(tempo * omega), eben)
+		-- Höchsttempo lernen (Chassis ohne passendes MaxSpeed am Sitz): hält er das Limit auf ebener Strecke mit wenig Gas,
+		-- oder beschleunigt er bei Vollgas noch, kann das Auto mehr -> Grenze langsam anheben
+		local reserve = (eben and mess.gasPrev > 0 and mess.gasPrev < 0.85) or (mess.gasPrev > 0.95 and mess.aGlatt + g * neigung > 2)
+		if not profil.maxFest and tempo > profil.maxTempo * 0.93 and reserve then
+			profil.maxTempo = math.min(profil.maxTempo * (1 + 0.15 * dt), 2000)
+		end
 	end
 	local b = bin(tempo)
 	local gain = kal.lenkGain[b]
@@ -1327,9 +1335,12 @@ local function fahre(dt)
 	local radius = math.clamp(math.min(profil.breite / 2 - 0.2, hoehe - 0.4), 0.4, 6)
 	local sensorStart = vorne + Vector3.new(0, math.max(0, radius + 0.4 - hoehe), 0)
 	if jetzt >= planer.naechste then
+		local tP = os.clock()
 		plane(route, segIdx, sAuto, d0, m0, sensorStart, sensorStart.Y - bodenY, radius + m.sicherheit,
 			tempo, vZiel, m, math.max(2, bremsEff + g * neigung), querEff)
-		planer.naechste = jetzt + CONFIG.PLAN_TAKT
+		-- schwaches Gerät (Handy)? Dann seltener planen statt zu ruckeln
+		planer.ms += ((os.clock() - tP) * 1000 - planer.ms) * 0.05
+		planer.naechste = jetzt + math.max(CONFIG.PLAN_TAKT, planer.ms > 4 and 0.05 or (planer.ms > 2 and 0.02 or 0))
 	end
 	begrenze(planer.vErlaubt, planer.grund or "Hindernis")
 	if math.abs(planer.d) > 3 and grund == "Freie Fahrt" then grund = "Weiche aus" end

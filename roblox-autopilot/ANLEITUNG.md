@@ -47,6 +47,20 @@ Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat.
 - Erkennt Umkippen, Aussteigen, manuelles Eingreifen
 - Anzeige: Modus, km/h, Grund (z. B. „Rote Ampel“), Reststrecke, Ankunftszeit
 
+## Jedes Auto
+Er braucht nur einen **VehicleSeat** und stellt sich selbst auf das Auto ein:
+- **Größe** misst er aus dem Modell (Länge, Breite, Front, Heck)
+- **Lenkung, Beschleunigung, Bremse, Grip** lernt er in den ersten Sekunden der Fahrt und immer weiter. Am Anfang fährt er vorsichtiger
+- **Höchsttempo:** nimmt `MaxSpeed` vom Sitz. Fehlt das oder ist es zu niedrig (z. B. A-Chassis), merkt er, dass das Auto mehr kann, und hebt die Grenze selbst an. Fest vorgeben: Attribut `AutopilotMaxTempo` am Auto oder Sitz
+- **Andere Schwerkraft** im Spiel (`workspace.Gravity`) rechnet er mit ein
+- **Schwaches Gerät:** braucht die Planung zu lange, plant er automatisch seltener statt zu ruckeln
+- **Schnell gefahren:** je schneller, desto mehr Abstand beim Vorbeifahren
+
+Damit es klappt:
+- Das Auto muss dem Fahrer gehören (Netzwerk-Besitzer = Fahrer). Das ist in Roblox Standard. Setzt dein Server-Skript `SetNetworkOwner(nil)`, reagiert das Auto nicht auf den Autopiloten
+- Eigenes Fahrskript statt Sitz-Steuerung: Gas und Lenkung aus den Sitz-Attributen `AutopilotGas` und `AutopilotLenkung` lesen (siehe unten)
+- Lenkt das Auto sehr anders als normal (z. B. Panzerlenkung), hilft `AutopilotLenkwinkel` (Grad) und `AutopilotRadstand` am Auto
+
 ## Optional: besser fahren auf deiner Map
 **Straßen** (empfohlen; Ordner-Attribut `StrassenBreite` = wie breit die Straße ist, dann schneidet der Rennmodus nur innerhalb der Straße, dann fährt er auf der Spur statt quer übers Gras):
 1. Ordner `AutopilotStrassen` in Workspace
