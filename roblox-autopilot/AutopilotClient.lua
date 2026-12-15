@@ -562,10 +562,20 @@ local function entferneAlteRoutenpunkte()
 end
 
 -- ============================== STEUERUNG ==============================
+-- Autos, die nur Throttle/Steer (-1/0/1) lesen, bekommen den Wert getaktet: im Mittel genau gas/lenken.
+-- Vorher war alles unter 0,2 Lenkung = geradeaus, auf dem Highway also nie ein Spurwechsel.
+local taktRest = { gas = 0, lenken = 0 }
+local function takt(name, wert)
+	local r = taktRest[name] + wert
+	local stufe = r > 0.5 and 1 or (r < -0.5 and -1 or 0)
+	taktRest[name] = r - stufe
+	return stufe
+end
+
 local function sitzSetzen(sitz, gas, lenken)
 	-- erst ganzzahlig, dann Float (A-Chassis & Co. lesen die Floats)
-	sitz.Throttle = gas > 0.1 and 1 or (gas < -0.1 and -1 or 0)
-	sitz.Steer = lenken > 0.2 and 1 or (lenken < -0.2 and -1 or 0)
+	sitz.Throttle = takt("gas", gas)
+	sitz.Steer = takt("lenken", lenken)
 	sitz.ThrottleFloat = gas
 	sitz.SteerFloat = lenken
 	sitz:SetAttribute("AutopilotGas", gas)
