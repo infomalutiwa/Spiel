@@ -71,7 +71,7 @@ Damit es klappt:
 
 ## Anlernen beim Losfahren
 Mit einem Automodell, das er noch nicht kennt (`AUTO_KALIBRIEREN = true`), lernt er in den ersten Sekunden aktiv. Das passiert nur auf freier, gerader, ebener Strecke, sonst fährt er normal und macht später weiter:
-1. **Slalom:** kleine Schlangenlinien in der eigenen Spur (höchstens etwa 2 Studs neben seiner Linie, bei Tempo kleinere Ausschläge). Jeder Bogen wird gehalten, bis die Kurve des Autos eingeschwungen ist, dann zählt die Probe. In jedem Tempobereich (25 Studs/s) bleibt er, bis 40 Proben da sind, sonst Vollgas, dabei misst er die Beschleunigung.
+1. **Slalom:** kleine Schlangenlinien, nur etwa 1 Stud um seine Linie. Vorher prüft er per Strahl, dass links und rechts vor ihm dieselbe Fahrbahn weitergeht (gleiche Höhe, kein Gras/Sand/Wasser), sonst fährt er normal weiter. Er misst, wie träge die Lenkung umschwenkt, und lenkt rechtzeitig um. Gelernt wird pro Bogen aus dem eingeschwungenen Teil, die Straßenkurve rechnet er heraus. Lenkt das Auto falsch herum, bricht er ab. In jedem Tempobereich (25 Studs/s) bleibt er, bis genug Proben da sind, sonst Vollgas, dabei misst er die Beschleunigung.
 2. **Bremstest:** einmal voll bremsen, bis 40 % Tempo weg sind (nur wenn hinter ihm frei ist).
 
 Die Statusleiste zeigt „Anlernen: Slalom · Bereich 2/5“, danach „Auto angelernt“. Nach spätestens `KALIB_MAX_ZEIT` (25 s) ist Schluss.

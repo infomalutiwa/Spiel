@@ -99,10 +99,10 @@ local CONFIG = {
 	-- Anlernen beim Losfahren: auf freier, gerader Strecke Vollgas, kleine Schlangenlinien in der eigenen Spur, kurzer Bremstest.
 	-- Ergebnis bleibt pro Automodell (Name) für die Sitzung und steht als Attribut "AutopilotKalibrierung" am Auto.
 	AUTO_KALIBRIEREN = true,
-	KALIB_LENK_MAX = 0.4,         -- größter Lenkausschlag beim Slalom (bei hohem Tempo automatisch kleiner)
-	KALIB_LENK_MIN = 0.12,
-	KALIB_QUER = 12,              -- Studs/s²: so stark ziehen die Schlangenlinien quer (weit unter der Haftgrenze)
-	KALIB_BREITE = 1.5,           -- Studs: so weit pendelt er höchstens um seine Linie
+	KALIB_LENK_MAX = 0.3,         -- größter Lenkausschlag beim Slalom (bei hohem Tempo automatisch kleiner)
+	KALIB_LENK_MIN = 0.06,
+	KALIB_QUER = 6,               -- Studs/s²: so stark ziehen die Schlangenlinien quer (weit unter der Haftgrenze)
+	KALIB_BREITE = 0.6,           -- Studs: so weit pendelt er um seine Linie (gemessen bleibt er unter ~1)
 	KALIB_PROBEN = 40,            -- ruhige Lenk-Proben pro Tempobereich (60 pro Sekunde)
 	KALIB_TEMPO_ANTEIL = 0.7,     -- Tempobereiche bis zu diesem Anteil vom Höchsttempo anlernen
 	KALIB_MAX_ZEIT = 25,          -- s Fahrzeit: dann Schluss, auch wenn noch Bereiche fehlen
@@ -1039,8 +1039,9 @@ local KAL_BINS = 8
 local kalibrierCache = {}
 local kal
 -- aktives Anlernen beim Losfahren (siehe kalibriere)
-local kalib = { an = false, phase = "slalom", richtung = 1, haltSeit = 0, stabil = false, faktor = 1,
-	fahrzeit = 0, binZeit = {}, bremsBis = 0, bremsV0 = 0, meldungBis = 0 }
+local kalib = { an = false, phase = "slalom", richtung = 1, haltSeit = 0, faktor = 1, fahrzeit = 0, binZeit = {},
+	bremsBis = 0, bremsV0 = 0, meldungBis = 0, meldung = "", pauseBis = 0, kG = 0, sumG = 0, n = 0, binBogen = 0,
+	tUm = 0.3, umOffen = false, falsch = 0 }
 local mess = { vPrev = 0, aGlatt = 0, lenkenPrev = 0, lenkenPrev2 = 0, gasPrev = 0, kappaI = 0,
 	schlupf = 0, takt = 0 }
 
@@ -1095,17 +1096,13 @@ end
 
 local function lerne(v, a, kappaM, beta, aLat, eben)
 	local b = bin(v)
-	-- ruhig: Lenkung steht still. Beim Anlernen zählt erst der eingeschwungene Teil jedes Slalom-Bogens
-	-- (die Lenkung springt dort bewusst, die Kurve des Autos braucht kurz, bis sie folgt)
-	local ruhig = kalib.stabil or (not kalib.an and math.abs(mess.lenkenPrev - mess.lenkenPrev2) < 0.03)
+	-- beim Anlernen lernt kalibriere die Lenkung (pro Slalom-Bogen gemittelt), hier nur im normalen Betrieb
+	local ruhig = not kalib.an and math.abs(mess.lenkenPrev - mess.lenkenPrev2) < 0.03
 	if v > 4 and kappaM and math.abs(mess.lenkenPrev) > 0.08 and math.abs(beta) < math.rad(5) and ruhig then
 		local g = kappaM / mess.lenkenPrev
 		local alt = kal.lenkGain[b]
-		-- beim Anlernen weites Fenster: A-Chassis nimmt die Lenkung bei Tempo stark zurück, der Startwert aus der
-		-- Geometrie kann zehnfach daneben liegen. Im normalen Betrieb nur plausible Werte (Rauschen, Rutschen).
-		local spanne = kalib.stabil and 30 or 4
-		if g > alt / spanne and g < alt * spanne then
-			lerneWert(kal.lenkGain, b, g, kalib.stabil and 0.06 or 0.04)
+		if g > alt * 0.25 and g < alt * 4 then -- nur plausible Werte (Rauschen, Rutschen)
+			lerneWert(kal.lenkGain, b, g, 0.04)
 			kal.proben += 1
 			kal.lenkProben[b] += 1
 		end
@@ -1572,16 +1569,21 @@ end
 
 -- ============================== REGELUNG ==============================
 
--- ANLERNEN beim Losfahren: nur auf freier, gerader, ebener Strecke, sonst fährt er normal und macht später weiter.
---   Slalom: hält kleine Lenkausschläge (±KALIB_LENK) jeweils so lange, bis die Kurve des Autos eingeschwungen ist,
---     und pendelt dabei höchstens KALIB_BREITE um seine Linie (lenkt um, sobald er sonst weiter raus käme).
+-- ANLERNEN beim Losfahren: nur auf freier, ebener, fast gerader Strecke, deren Belag links und rechts wirklich
+-- weitergeht. Sonst fährt er normal und macht später weiter.
+--   Slalom: kleine Lenkausschläge, jeder gehalten, bis die Kurve des Autos eingeschwungen ist. Er lenkt um, sobald er
+--     sonst weiter als KALIB_BREITE neben seine Linie käme (rechnet dabei die gemessene Umlenkzeit der Lenkung ein).
+--     Gelernt wird pro Bogen: Mittel aller eingeschwungenen Messungen, die Straßenkurve herausgerechnet.
 --     Er bleibt in jedem Tempobereich, bis der genug Proben hat (Gas weg am oberen Rand), sonst Vollgas = Beschleunigung messen.
 --   Bremstest: einmal voll bremsen (nur wenn hinten frei ist), bis 40 % Tempo weg sind.
-local function kalibFertig(jetzt)
-	kalib.an, kalib.stabil = false, false
-	kal.fertig = true
-	kalib.meldungBis = jetzt + 3
-	speichereKalibrierung()
+local function kalibFertig(jetzt, text)
+	kalib.an = false
+	kalib.meldungBis, kalib.meldung = jetzt + 4, text
+	if not text then
+		kal.fertig = true
+		kalib.meldung = "Auto angelernt · Werte am Auto gespeichert (Attribut AutopilotKalibrierung)"
+		speichereKalibrierung()
+	end
 end
 
 local function hintenFrei(pos, vor, rechts, tempo)
@@ -1593,10 +1595,53 @@ local function hintenFrei(pos, vor, rechts, tempo)
 	return true
 end
 
+-- Geht die Fahrbahn vor ihm links und rechts mit Abstand weiter? (gleiche Höhe, kein Gras/Sand/Wasser)
+local NEBEN_STRASSE = { [Enum.Material.Grass] = true, [Enum.Material.LeafyGrass] = true, [Enum.Material.Ground] = true,
+	[Enum.Material.Sand] = true, [Enum.Material.Mud] = true, [Enum.Material.Water] = true, [Enum.Material.Snow] = true }
+local function fahrbahnDa(pos, vor, rechts, tempo, w)
+	local vorn = pos + vor * (profil.laenge / 2 + math.clamp(tempo * 0.3, 6, 40))
+	local unten = Vector3.new(0, -25, 0)
+	local mitte = wirf(vorn + Vector3.new(0, 3, 0), unten, nil, bodenParams)
+	if not mitte or NEBEN_STRASSE[mitte.Material] then return false end
+	local seite = profil.breite / 2 + w + 1.5
+	for _, sgn in ipairs({ -1, 1 }) do
+		local r = wirf(vorn + rechts * (sgn * seite) + Vector3.new(0, 3, 0), unten, nil, bodenParams)
+		if not r or NEBEN_STRASSE[r.Material] or math.abs(r.Position.Y - mitte.Position.Y) > 0.4 then return false end
+	end
+	return true
+end
+
+-- Krümmung der Straße am Auto, mit Vorzeichen wie kappaM (+ = Rechtskurve)
+local function strassenKurve(r, idx, s, rechts, vor)
+	local _, n1 = linienPunkt(r, idx, s - 10)
+	local _, n2 = linienPunkt(r, idx, s + 20)
+	local t1, t2 = OBEN:Cross(n1), OBEN:Cross(n2)
+	if t1:Dot(vor) < 0 then t1, t2 = -t1, -t2 end
+	return (t2 - t1):Dot(rechts) / 30
+end
+
+local function bogenAbschliessen(jetzt)
+	if kalib.n >= 6 then
+		local g = kalib.sumG / kalib.n
+		local b = kalib.binBogen
+		local alt = kal.lenkGain[b]
+		if g <= 0 then
+			kalib.falsch += 1
+			if kalib.falsch >= 2 then kalibFertig(jetzt, "Anlernen aus: Auto lenkt anders herum als erwartet") end
+		elseif g > alt / 30 and g < alt * 30 then -- weites Fenster: A-Chassis nimmt die Lenkung bei Tempo stark zurück
+			kalib.falsch = 0
+			-- erster Bogen im Bereich zählt halb, danach mittelt er; Nachbarbereiche ziehen schwächer mit
+			lerneWert(kal.lenkGain, b, g, kal.lenkProben[b] == 0 and 0.6 or 0.35)
+			kal.lenkProben[b] += kalib.n
+			kal.proben += kalib.n
+		end
+	end
+	kalib.sumG, kalib.n = 0, 0
+end
+
 -- z: Werte aus fahre. Gibt gas, lenken, grund zurück (unverändert, wenn er gerade nicht anlernt)
 local function kalibriere(z)
 	local gas, lenken, grund = z.gas, z.lenken, z.grund
-	kalib.stabil = false
 	kalib.fahrzeit += z.dt
 	if kalib.fahrzeit > 1 and profil.aChassis and not profil.sitz:GetAttribute("AutopilotHook") then
 		kalib.an = false -- ohne Hook kommt keine Lenkung an: nichts zu lernen
@@ -1605,9 +1650,14 @@ local function kalibriere(z)
 	if kalib.fahrzeit > CONFIG.KALIB_MAX_ZEIT then kalibFertig(z.jetzt) return gas, lenken, grund end
 
 	local v = z.tempo
-	local platz = math.min(planer.d - z.minOff, z.maxOff - planer.d) - 0.5
+	local platz = math.min(planer.d - z.minOff, z.maxOff - planer.d) - 1
 	local w = math.min(CONFIG.KALIB_BREITE, platz)
-	local frei = z.grund == "Freie Fahrt" and z.amBoden and z.eben and w >= 0.6 and z.kurve < 0.004 -- Straße fast gerade
+	local frei = z.grund == "Freie Fahrt" and z.amBoden and z.eben and w >= 0.3 and z.kurve < 0.004
+		and math.abs(z.beta) < math.rad(3) and z.jetzt >= kalib.pauseBis
+	if frei then
+		frei = fahrbahnDa(z.pos, z.vor, z.rechts, v, w)
+		if not frei then kalib.pauseBis = z.jetzt + 0.5 end
+	end
 
 	if kalib.phase == "bremsen" then
 		if kalib.bremsBis > 0 then
@@ -1626,38 +1676,59 @@ local function kalibriere(z)
 
 	-- Slalom
 	local b = bin(v)
-	local function binFertig(i) return kal.lenkProben[i] >= CONFIG.KALIB_PROBEN or (kalib.binZeit[i] or 0) > 6 end
+	local function binFertig(i) return kal.lenkProben[i] >= CONFIG.KALIB_PROBEN or (kalib.binZeit[i] or 0) > 8 end
 	local zielBin = bin(z.vMax * CONFIG.KALIB_TEMPO_ANTEIL)
 	if binFertig(b) and (b >= zielBin or v >= z.vZiel - 3) then
+		bogenAbschliessen(z.jetzt)
 		kalib.phase = "bremsen"
 		return gas, lenken, grund
 	end
-	if not frei or v < 8 then return gas, lenken, grund end
-	kalib.binZeit[b] = (kalib.binZeit[b] or 0) + z.dt
-
-	-- Ausschlag: so groß, dass er etwa KALIB_QUER quer zieht (bei Tempo also kleiner), mal faktor (siehe unten)
-	local A = math.clamp(CONFIG.KALIB_QUER / math.max(z.gain * v * v, 1e-3), CONFIG.KALIB_LENK_MIN, CONFIG.KALIB_LENK_MAX)
-	A = math.max(CONFIG.KALIB_LENK_MIN, A * kalib.faktor)
 	-- seitliche Lage und Richtung in "rechts" gemessen (+ = rechts von der Linie / fährt nach rechts weg)
 	local sr = z.nAuto:Dot(z.rechts) >= 0 and 1 or -1
 	local e = (z.d0P - planer.d) * sr
 	local h = z.m0 * sr
-	-- nur die gemessene Kurve: der Startwert kann weit daneben liegen (zu groß = er käme viel weiter raus)
-	local k = math.max(math.abs(z.kappaM or 0), 1e-5)
-	-- so weit käme er seitlich, wenn er jetzt umlenkt (+ Weg, bis die Lenkung umgeschwenkt ist)
-	local spitze = e + h * math.max(v, 0) * 0.15 + h * math.abs(h) / (2 * k)
+	if not frei or v < 8 or math.abs(e) > w + 0.5 then
+		-- Pause: normale Lenkung bringt ihn zurück auf die Linie; angefangener Bogen zählt nicht
+		if frei and math.abs(e) > w + 0.5 then kalib.pauseBis = z.jetzt + 0.7 end
+		kalib.sumG, kalib.n, kalib.haltSeit = 0, 0, 0
+		return gas, lenken, grund
+	end
+	kalib.binZeit[b] = (kalib.binZeit[b] or 0) + z.dt
+
+	-- Kurve, die er selbst fährt (ohne Straßenkurve)
+	local kM = (z.kappaM or 0) - strassenKurve(z.route, z.idx, z.s, z.rechts, z.vor)
+	-- Ausschlag: so groß, dass er etwa KALIB_QUER quer zieht (bei Tempo also kleiner), mal faktor (siehe unten)
+	local A = math.clamp(CONFIG.KALIB_QUER / math.max(z.gain * v * v, 1e-3), CONFIG.KALIB_LENK_MIN, CONFIG.KALIB_LENK_MAX)
+	A = math.max(CONFIG.KALIB_LENK_MIN, A * kalib.faktor)
+	-- wie lange braucht die Lenkung, bis das Auto nach dem Umlenken wirklich anders herum fährt? (A-Chassis: träge)
+	if kalib.umOffen and kM * kalib.richtung > 0 then
+		kalib.tUm += (kalib.haltSeit - kalib.tUm) * 0.5
+		kalib.umOffen = false
+	end
+	-- so weit käme er seitlich, wenn er jetzt umlenkt: Weg bis die Lenkung umgeschwenkt ist + Bogen zurück
+	local k = math.max(math.abs(kM), 1e-5)
+	local spitze = e + h * v * (0.1 + kalib.tUm) + h * math.abs(h) / (2 * k)
 	if (kalib.richtung > 0 and spitze >= w) or (kalib.richtung < 0 and spitze <= -w) then
+		bogenAbschliessen(z.jetzt)
+		if not kalib.an then return gas, lenken, grund end
 		-- Bögen zu kurz zum Einschwingen? kleiner lenken; sehr lang? wieder mehr
-		if kalib.haltSeit < 0.6 then kalib.faktor = math.max(0.3, kalib.faktor * 0.85)
+		if kalib.haltSeit < 0.7 then kalib.faktor = math.max(0.2, kalib.faktor * 0.8)
 		elseif kalib.haltSeit > 1.5 then kalib.faktor = math.min(1, kalib.faktor * 1.1) end
-		kalib.richtung, kalib.haltSeit = -kalib.richtung, 0
+		kalib.richtung, kalib.haltSeit, kalib.umOffen = -kalib.richtung, 0, true
 	end
 	kalib.haltSeit += z.dt
-	kalib.stabil = kalib.haltSeit > 0.35
+	-- eingeschwungen: Lenkung steht schon eine Weile, Kurve folgt ihr und ändert sich kaum noch
+	kalib.kG += (kM - kalib.kG) * math.min(1, z.dt / 0.1)
+	if b ~= kalib.binBogen then bogenAbschliessen(z.jetzt) kalib.binBogen = b end
+	local lenkVorher = mess.lenkenPrev -- die Messung gehört zur Lenkung des letzten Schritts
+	if kalib.haltSeit > 0.3 and math.abs(lenkVorher) > 0.03 and math.sign(lenkVorher) == kalib.richtung
+		and math.abs(kM - kalib.kG) < 0.2 * math.abs(kalib.kG) + 1e-5 then
+		kalib.sumG += kM / lenkVorher
+		kalib.n += 1
+	end
 	lenken = kalib.richtung * A
 	-- im Tempobereich bleiben, bis er voll ist; sonst Vollgas (misst die Beschleunigung)
-	local oben = b * 25 - 3
-	if v < z.vZiel - 3 then gas = (v > oben and not binFertig(b)) and 0 or 1 end
+	if v < z.vZiel - 3 then gas = (v > b * 25 - 3 and not binFertig(b)) and 0 or 1 end
 	local fertigB = 0
 	for i = 1, zielBin do if binFertig(i) then fertigB += 1 end end
 	return gas, lenken, ("Anlernen: Slalom · Bereich %d/%d"):format(math.min(fertigB + 1, zielBin), zielBin)
@@ -1965,7 +2036,8 @@ local function fahre(dt)
 	-- 6b) ANLERNEN (nur in den ersten Sekunden mit einem neuen Automodell)
 	if kalib.an and jetzt >= befreien.bis then
 		gas, lenken, grund = kalibriere({ gas = gas, lenken = lenken, grund = grund, dt = dt, jetzt = jetzt, tempo = tempo,
-			pos = pos, vor = vor, rechts = rechts, nAuto = nAuto, d0P = d0P, m0 = m0, kappaM = kappaM, kurve = math.abs(route.kappa[i0]),
+			pos = pos, vor = vor, rechts = rechts, nAuto = nAuto, d0P = d0P, m0 = m0, kappaM = kappaM, beta = beta,
+			kurve = math.abs(route.kappa[i0]), route = route, idx = segIdx, s = sAuto,
 			gain = gain, vMax = vMax, vZiel = vZiel, amBoden = amBoden, eben = eben,
 			minOff = route.minOff[i0], maxOff = route.maxOff[i0] })
 		if kalib.an then lenkenAlt = lenken end -- Glättung setzt danach am echten Ausschlag an
@@ -2017,7 +2089,7 @@ local function fahre(dt)
 		zeile2.Text = ("%s · %d Studs · ~%d:%02d · %s"):format(grund, math.floor(restStrecke),
 			math.floor(eta / 60), math.floor(eta % 60), route.art)
 	end
-	if jetzt < kalib.meldungBis then zeile2.Text = "Auto angelernt · Werte am Auto gespeichert (Attribut AutopilotKalibrierung)" end
+	if jetzt < kalib.meldungBis then zeile2.Text = kalib.meldung end
 	if profil.aChassis and not sitz:GetAttribute("AutopilotHook") then
 		zeile2.Text = "A-Chassis: Hook im Drive-Skript fehlt (siehe ANLEITUNG.md)"
 	end
@@ -2134,8 +2206,9 @@ local function losfahren()
 	befreien.bis, befreien.anzahl, befreien.danachNeu = 0, 0, false
 	kal = neueKalibrierung()
 	kalib.an = CONFIG.AUTO_KALIBRIEREN and not kal.fertig
-	kalib.phase, kalib.richtung, kalib.haltSeit, kalib.stabil, kalib.faktor = "slalom", 1, 0, false, 1
+	kalib.phase, kalib.richtung, kalib.haltSeit, kalib.faktor, kalib.pauseBis = "slalom", 1, 0, 1, 0
 	kalib.fahrzeit, kalib.binZeit, kalib.bremsBis, kalib.meldungBis = 0, {}, 0, 0
+	kalib.kG, kalib.sumG, kalib.n, kalib.binBogen, kalib.tUm, kalib.umOffen, kalib.falsch = 0, 0, 0, 0, 0.3, false, 0
 	if kal.maxTempo and not profil.maxFest then profil.maxTempo = math.max(profil.maxTempo, kal.maxTempo) end
 	mess.vPrev, mess.aGlatt, mess.kappaI = profil.sitz.AssemblyLinearVelocity:Dot(profil.sitz.CFrame.LookVector), 0, 0
 	mess.lenkenPrev, mess.lenkenPrev2, mess.gasPrev = 0, 0, 0
