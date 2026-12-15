@@ -7,13 +7,14 @@
 | AutopilotClient.lua | StarterPlayer > StarterPlayerScripts | LocalScript |
 | AmpelBeispiel.lua (optional) | ServerScriptService | Script |
 
-Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat.
+Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat. **A-Chassis** braucht zusätzlich den kleinen Hook unten.
 
 ## Bedienung
 - **M** / Knopf „Karte“ / Gamepad **Y**: Karte von oben
 - Tippen: Ziel setzen. **Shift** oder „Mehrere: An“: Zwischenstopps (bis 8)
 - Ziehen = verschieben, Mausrad / zwei Finger / L1 R1 = Zoom
-- **1 / 2 / 3**: Chill / Normal / Rennen, auch während der Fahrt
+- **1 / 2 / 3 / 4**: Chill / Normal / Rennen / Highway, auch während der Fahrt
+- **Highway:** kein Ziel nötig. Karte auf, **4**, Losfahren = Vollgas der Straße nach
 - Selbst lenken oder Gas geben, oder „Stop“: Autopilot aus
 
 ## Was er kann
@@ -27,6 +28,13 @@ Fertig. Das läuft mit jedem Auto, das einen **VehicleSeat** hat.
 - Hält eine gewählte Seite beim Überholen (kein Hin-und-her), kehrt mit langen, sanften Bögen ohne Tempoverlust auf die Linie zurück
 - Sieht er von weitem, dass jede Linie auf etwas Festes stößt (Straßensperre), biegt er sofort anders ab statt hinzufahren und zu wenden
 - Lernt Bremse und Grip auch aus Teilbremsungen und Kurven mit Gas/Bremse (Reibungskreis): bremst später, fährt Kurven schneller
+
+**Highway**
+- Folgt der Straße endlos: mit Straßennetz an jeder Kreuzung geradeaus, ohne Netz tastet er die Fahrbahn vor sich ab
+- **Bleibt auf seiner Richtungsfahrbahn:** jede Kante quer zur Fahrt über 0,5 Studs (auch eine flache Mittelinsel, Bordstein) ist Grenze, anderer Belag auch. Steigungen in Fahrtrichtung sind erlaubt. Wird die Fahrbahn breiter (Ausfahrt), nimmt er den Teil, der geradeaus weitergeht
+- **Schlängelt sich durch:** rechnet jedes Auto als Rechteck mit Tempo und Spurwechsel voraus. Passt er durch eine Lücke (neben einem Auto oder zwischen zweien), fährt er mit Vollgas durch; ist sie zu eng, folgt er mit Abstand
+- In ein Auto **daneben oder dahinter** zieht er nie rüber. Vorne folgt er, bis eine Linie frei ist
+- Gegenverkehr und Autos hinter der Fahrbahnkante (andere Richtungsfahrbahn) ignoriert er
 
 **Chill/Normal:** bleibt in der Spur, rundet Kurven nur leicht ab, folgt lieber als zu überholen.
 
@@ -61,6 +69,29 @@ Damit es klappt:
 - Eigenes Fahrskript statt Sitz-Steuerung: Gas und Lenkung aus den Sitz-Attributen `AutopilotGas` und `AutopilotLenkung` lesen (siehe unten)
 - Lenkt das Auto sehr anders als normal (z. B. Panzerlenkung), hilft `AutopilotLenkwinkel` (Grad) und `AutopilotRadstand` am Auto
 
+## A-Chassis
+A-Chassis liest `VehicleSeat.ThrottleFloat/SteerFloat` nicht, es liest nur die Tasten. Damit der Autopilot stufenlos fährt (kein Zappeln), im Auto-Modell das LocalScript **Drive** (unter `A-Chassis Tune` > `Plugins`/`A-Chassis Interface`) öffnen und in der Schleife, die jeden Frame läuft (`RunService.Stepped`/`Heartbeat`), **vor** `Steering()` einfügen:
+
+```lua
+local ap = car.DriveSeat
+if ap:GetAttribute("AutopilotAktiv") then
+	ap:SetAttribute("AutopilotHook", true)
+	local gas = ap:GetAttribute("AutopilotGas") or 0
+	_GThrot = math.max(gas, 0)
+	_GBrake = math.max(-gas, 0)
+	_GSteerT = ap:GetAttribute("AutopilotLenkung") or 0
+end
+```
+Die Namen `_GThrot`, `_GBrake`, `_GSteerT` sind die von A-Chassis 6.x/1.7. Heißen sie in deiner Version anders, nimm die Variablen, die `DealWithInput` für Gas, Bremse und Lenkung setzt.
+Fehlt der Hook, zeigt die Statusleiste „A-Chassis: Hook im Drive-Skript fehlt“.
+
+## NPC-Verkehr
+Autos ohne VehicleSeat (NPC-Verkehr) findet er so:
+- Tag `AutopilotVerkehr` am Auto-Modell (oder an einem Part), oder
+- Ordner-Namen in `CONFIG.VERKEHR_ORDNER` eintragen, z. B. `{ "TrafficFolder" }`: jedes Model darin ist ein Auto
+
+Position: `PrimaryPart` des Modells (sonst das erste Part). Größe misst er aus dem Modell. Die Autos dürfen CanCollide aus haben; er sieht sie über die Liste, nicht per Strahl. Alle Strahlen nutzen `RespectCanCollide`: unsichtbare Trigger ohne Kollision sind weder Wand noch Boden.
+
 ## Optional: besser fahren auf deiner Map
 **Straßen** (empfohlen; Ordner-Attribut `StrassenBreite` = wie breit die Straße ist, dann schneidet der Rennmodus nur innerhalb der Straße, dann fährt er auf der Spur statt quer übers Gras):
 1. Ordner `AutopilotStrassen` in Workspace
@@ -91,8 +122,15 @@ Oben in `AutopilotClient.lua` unter `CONFIG`. Typische Fälle:
 - Überholt zu riskant → im Modus Rennen `sicherheit` größer, `abweichGewicht` größer
 - Ruckelt auf schwachen Geräten → `PLAN_TAKT = 0.05`
 - Pendelt um die Linie → `VORAUSSCHAU_MIN` größer oder `LENK_KP` kleiner
+- Zittert auf der Geraden → `LENK_TOTZONE` größer (z. B. 0.02) oder `LENK_GLAETTUNG_TEMPO` größer
+- Highway: schlängelt zu knapp → im Modus Highway `minLuecke`/`zeitLuecke` größer; fährt über eine Mittelinsel → `stufeMax` kleiner
 - Reagiert zu spät → `LATENZ` größer (z. B. 0.1)
 - Hebt auf Kuppen ab → im Modus `kuppenLast` größer
 - Rennmodus quetscht sich zu knapp durch → `sicherheit` größer
 - Umleitung zu früh/zu spät → `SPERR_ZEIT`, `SPERR_RADIUS`
 - Findet keine Route auf engen Straßen → am Server-Script Attribut `AgentRadius` = 4
+
+## Tests
+Ohne Roblox, mit dem `luau`-Programm (https://github.com/luau-lang/luau/releases):
+- `sh tests/planer_test.sh`: Ausweichkurven und Tempo-Mathe
+- `sh tests/highway_test.sh`: Highway-Planer auf einer nachgebauten Autobahn (überholen, Lücken, Gegenverkehr, Auto daneben)
