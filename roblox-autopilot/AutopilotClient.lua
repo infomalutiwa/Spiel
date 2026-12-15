@@ -437,12 +437,12 @@ local fadenkreuz = text("+", UDim2.new(0.5, -20, 0.5, -20), UDim2.fromOffset(40,
 fadenkreuz.TextXAlignment = Enum.TextXAlignment.Center
 fadenkreuz.Visible = false
 
-local status = rahmen(UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(470, 64), Vector2.new(0.5, 0))
+local status = rahmen(UDim2.new(0.5, 0, 0, 10), UDim2.fromOffset(560, 64), Vector2.new(0.5, 0))
 local zeile1 = text("", UDim2.fromOffset(15, 6), UDim2.new(1, -115, 0, 24), status, true, 17)
 local zeile2 = text("", UDim2.fromOffset(15, 32), UDim2.new(1, -115, 0, 22), status, false, 14)
 local stopKnopf = knopf("Stop", UDim2.new(1, -95, 0, 10), UDim2.fromOffset(80, 44), status)
 
-local debugRahmen = rahmen(UDim2.new(0, 10, 1, -10), UDim2.fromOffset(620, 72), Vector2.new(0, 1))
+local debugRahmen = rahmen(UDim2.new(0, 10, 1, -10), UDim2.fromOffset(620, 90), Vector2.new(0, 1))
 local debugText = text("", UDim2.fromOffset(10, 4), UDim2.new(1, -20, 1, -8), debugRahmen, false, 13)
 debugText.TextYAlignment = Enum.TextYAlignment.Top
 debugText.TextWrapped = true
