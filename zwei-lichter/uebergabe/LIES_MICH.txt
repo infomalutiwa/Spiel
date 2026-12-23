@@ -1,0 +1,15 @@
+SO GEHT ES
+
+1. Neuen Chat mit ChatGPT 6.3 Astra öffnen und dieses ZIP hochladen (nicht entpacken).
+2. Den Text aus PROMPT.md dazu einfügen und abschicken.
+3. ChatGPT sagt dir, ob es einen 3D-Generator benutzen kann. Ohne den kommen nur einfache Formen heraus.
+   Am einfachsten ist dann, einen anzuschließen, zum Beispiel Meshy. Das kostet meistens Geld.
+4. Zuerst nur die 6 Probe-Modelle machen lassen. Sehen sie gut aus, schreibst du: "Mach weiter mit Runde 1.1".
+5. Fertige ZIPs in Google Drive legen und Claude den Link schicken. Claude baut sie ins Spiel ein.
+
+WENN DER CHAT VOLL IST
+Neuen Chat öffnen, dieses ZIP und die letzte FORTSCHRITT.md hochladen, den Prompt einfügen und
+dazuschreiben, mit welcher Runde es weitergeht.
+
+REIHENFOLGE
+0 Probe, 1 Heimat und Blütenhain, 2 Helden, 3 Gegner, 4 Bosse, 5 andere Landschaften, 6 Waffen, 7 Boote, 8 Böden
