@@ -17,7 +17,7 @@ func setup(o: Dictionary) -> void:
 	var R: Array = Game.I.rules(); if "riesen" in R: scl *= 1.35; mhp *= 1.2
 	if "raserei" in R: spd *= 1.3
 	if "glas" in R: dmg *= 2
-	rad = d[5] * scl; hp = mhp; hgt = {"b_sandwurm": 2.6, "b_sporenwanderer": 2.4, "b_drache": 3.4, "b_nebelhirsch": 3.6, "b_yeti": 2.3, "e_golem": 2.0}.get(d[1], 1.5) * scl
+	rad = d[5] * scl; hp = mhp * o.get("hp0", 1.0); hgt = {"b_sandwurm": 2.6, "b_sporenwanderer": 2.4, "b_drache": 3.4, "b_nebelhirsch": 3.6, "b_yeti": 2.3, "e_golem": 2.0}.get(d[1], 1.5) * scl
 	var mesh := "%s_%s" % [sp, "boss" if boss else th] if d[1].begins_with("e_") else ("%s_%s" % [sp, "elite" if (elite or boss or seed_ % 5 == 0) else "base"]) if sp != "drache" else ("drache_" + (th if th != "glut" else "base")) if sp != "nebelhirsch" else "nebelhirsch_base"
 	rig = Lib.rig(d[1], mesh); add_child(rig); rig.scale = Vector3.ONE * scl; ap = rig.find_children("*", "AnimationPlayer", true, false)[0]; ap.playback_default_blend_time = .15
 	if elite: auraC = Color(D.AFFIX[aff[0]][1]); Lib.param(rig, "aura", Color(auraC, .55)); if "geist" in aff: Lib.param(rig, "tint", Color(.75, .8, 1.2))

@@ -96,7 +96,12 @@ func tick(dt: float) -> void:
 func _tone(l: Vector2) -> void: G().event({"t": "tone", "p": pos(l)})
 func _fail() -> void: _wipe_mobs(); st = {}; carry = [null, null]; push(); var g := G(); g.wipe_all()
 func _wipe_mobs() -> void: G().event({"t": "clr"})
-func reset() -> void: _wipe_mobs(); ids.clear(); st = {}; carry = [null, null]; push()
+# a boss stays wounded after you fall, so every try counts
+var wound := {}
+func reset() -> void:
+	var b = G().bossE
+	if st.get("type", "") == "boss" and is_instance_valid(b) and not b.dead: wound["%d-%d" % [st.id, st.tier]] = minf(1.0, b.hp / b.mhp + .1)
+	_wipe_mobs(); ids.clear(); st = {}; carry = [null, null]; push()
 func _wild(s: Island) -> void:
 	wild[s.id] = 1; if s.level < 0: return
 	st = {"id": s.id, "lv": maxi(0, s.level - 1), "type": "wild", "rules": [], "on": [], "p": 0, "n": 1, "end": true, "tier": 0}; isl = s; ids.clear(); _pack(Vector2.ZERO, 3); push()
@@ -127,7 +132,7 @@ func use(o: Dictionary, _who: int) -> void:
 			if st.on[o.i] == 0 and not 1 in st.on: st.on[o.i] = 1; for i in ids.duplicate(): if g.enemies.has(i) and g.enemies[i].position.distance_to(pos(isl.spots[o.i * 2])) > 25: ids.erase(i)
 			_pack(isl.spots[o.i * 2], 4 + mini(3, st.lv / 12), 6.0); if st.lv > 8 and o.i == 2: _elite(isl.spots[o.i * 2] * .7)
 		"wacht": st.go = true
-		"boss": st.go = true; var b: Array = D.BOSS[isl.biome]; var dr: bool = st.tier > 0 and st.tier % 2 == 1 and isl.biome != 9; _sp({"sp": b[0] if not dr else "drache", "th": D.TH[isl.biome], "lv": st.lv, "boss": true, "title": b[1] if not dr else "Drache " + D.WTHEME[isl.biome], "p": pos(Vector2(0, -9)), "xa": _bossmoves(isl.biome)}); g.event({"t": "say", "m": "Der Wächter erwacht!"})
+		"boss": st.go = true; var b: Array = D.BOSS[isl.biome]; var dr: bool = st.tier > 0 and st.tier % 2 == 1 and isl.biome != 9; _sp({"sp": b[0] if not dr else "drache", "th": D.TH[isl.biome], "lv": st.lv, "boss": true, "hp0": wound.get("%d-%d" % [st.id, st.tier], 1.0), "title": b[1] if not dr else "Drache " + D.WTHEME[isl.biome], "p": pos(Vector2(0, -9)), "xa": _bossmoves(isl.biome)}); g.event({"t": "say", "m": "Der Wächter ist noch verletzt!" if wound.has("%d-%d" % [st.id, st.tier]) else "Der Wächter erwacht!"}); wound.erase("%d-%d" % [st.id, st.tier])
 	push()
 func _bossmoves(b: int) -> Array:
 	var A := [[["petals", "attack2", 16, .8, .8, 6, {"n": 14, "v": 9}], ["roots", "special", 18, .9, 1.0, 7, {"n": 8, "r": 1.8}]], [["ring", "special", 14, .9, 1.1, 7, {"r": 14}], ["rain", "special", 18, .8, .9, 6, {"n": 9, "r": 1.7}]], [["mortar", "special", 20, .9, 1.0, 6, {"n": 7, "r": 2.2, "pool": 4}], ["pillars", "attack2", 16, .8, 1.2, 6, {"n": 8}]], [["rain", "special", 18, .8, .9, 5, {"n": 12, "r": 1.7}], ["spiral", "attack2", 16, .8, .6, 7, {"n": 30, "v": 6}]], [["ink", "special", 18, .7, .8, 6, {"n": 5, "r": 2.6}], ["spinn", "attack2", 7, .6, .7, 6, {"r": 3.0, "t": 2.4, "mv": 6}]], [["tornado", "special", 18, .8, .7, 6, {"t": 5}], ["divebomb", "attack2", 16, .8, 1.5, 6, {"r": 3.4}]], [["bolts", "special", 20, .9, 1.2, 4, {"n": 8, "r": 2.0}], ["gust", "attack2", 12, .8, .6, 8, {"r": 12, "a": 45}]], [["mines", "special", 14, .6, 1.3, 7, {"n": 7, "r": 2.4}], ["burst", "attack2", 18, .6, .6, 5, {"n": 14, "v": 16}], ["blinkall", "attack1", 16, .5, 1.2, 8, {"r": 3.4}]], [["gravity", "special", 16, .9, .4, 9, {"r": 7, "t": 3}], ["beam", "attack2", 20, 1.0, .5, 6, {"len": 20, "t": 2.2}], ["rain", "special", 20, .8, .9, 6, {"n": 12, "r": 1.8}]], []]
