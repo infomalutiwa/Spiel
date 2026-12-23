@@ -1,0 +1,40 @@
+# Zwei Lichter
+
+Ein Koop-Abenteuer für zwei im Browser, gebaut mit Godot 4.6. Alle 3D-Modelle, Animationen, Icons, Geräusche und Musikstücke entstehen aus dem Code in `blender/`.
+
+## Was drin ist
+
+- 50 Level-Inseln in 10 Landschaften, dazu 60 kleine Inseln und eure Heimatinsel, ohne Ladebildschirm mit dem Boot erreichbar
+- 42 Gegnerarten mit eigenem Körper und eigenen Angriffen, jede in 10 Varianten, dazu Elite-Versionen mit Zusatzkräften und 10 Bosse
+- 10 Waffenarten in je 10 Ausführungen mit Seltenheit, Stufen und Eigenschaften
+- 4 Elemente, 12 Fähigkeiten, 8 Ultis, 24 Talente, 4 Kräfte für das Lichtband zwischen euch
+- 8 Aufgabentypen auf den Inseln, danach die „Nebelflut“ mit steigender Schwierigkeit
+- Bauen, Schmieden, Relikte, Begleiter, 12 Frisuren, 20 Outfits
+
+## Steuerung
+
+| | Tastatur und Maus | Handy |
+|---|---|---|
+| Laufen, umsehen | WASD, Maus | links ziehen, rechts ziehen |
+| Angriff, Ausweichen, Springen | Linksklick, Shift, Leertaste | Knöpfe |
+| Fähigkeit, Ulti, Lichtband | Q, R, F | Knöpfe |
+| Benutzen, Heiltrank | E, X | Knöpfe |
+| Bauen, Karte, Tasche | B, M, Tab | Knöpfe oben rechts |
+
+Gamepads gehen auch.
+
+## Selbst starten
+
+1. Godot 4.6.3 mit Web-Vorlagen installieren
+2. `cd game && mkdir -p build && godot --headless --import && godot --headless --export-release Web build/index.html`
+3. `cd ../server && npm install && npm start`, dann `http://localhost:8790` öffnen
+
+Der Server liefert das Spiel aus und verbindet zwei Spieler über einen Code mit vier Buchstaben.
+
+`python3 web/pack.py <ordner>` baut stattdessen eine Seite für claude.ai. Dort läuft der Koop über `web/room.js` und braucht keinen Server.
+
+## Aufbau
+
+- `blender/` erzeugt Modelle und Ton (`run.sh`, `audio.py`)
+- `game/scripts/` ist das Spiel, `game/shaders/` der Look
+- `game/scripts/sim.gd` spielt automatisch: `godot --headless --path game --fixed-fps 24 -- sim=levels from=1 to=6` (auch `sim=attacks`, `casts`, `weapons`, `coop`)

@@ -59,6 +59,7 @@ func _join(c: String) -> void:
 	status.text = "Verbinde …"; G().net.start("guest", c)
 func join_link(c: String) -> void: codef.text = c.to_upper().left(4); _join(codef.text)
 func begin() -> void:
+	if OS.has_feature("web"): JavaScriptBridge.eval("window.zlTitle&&zlTitle(false)")
 	if title: title.queue_free(); title = null
 	var g := G(); g.playing = true; g.push_profile(); g.cam_yaw = .6; g.cam_p = .3; if g.net.role != "guest": region("Zuhause", "Eure Insel")
 	if g.net.role == "host": toast("Raumcode: " + g.net.code)
@@ -164,7 +165,7 @@ func _gear() -> Control:
 	var g := G(); var s: Dictionary = g.sv; var isw: bool = sel_.k == "w"; var L: Array = s.weapons if isw else s.relics; var gr := grid(5); var order := range(L.size()); order.sort_custom(func(a, b): return L[a].lv + L[a].r * 4 > L[b].lv + L[b].r * 4)
 	for i in order:
 		var it: Dictionary = L[i]; if not isw and sel_.sl >= 0 and it.slot != sel_.sl: continue
-		var inn: Control = pic(wtex(it), 60) if isw else _rel(it); var b := tile(inn, sel_.i == i, func(): sel_.i = i; it.erase("new"); refresh(), 76, Color(D.RARC[it.r])); var eq: bool = i == s.w if isw else i in s.eq; var l := lab(("✓ " if eq else "") + "St. %d" % (it.lv + 1), 13, INK, true); l.position = Vector2(8, 55); l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color.WHITE); b.add_child(l); gr.add_child(b)
+		var inn: Control = pic(wtex(it), 60) if isw else _rel(it); var b := tile(inn, sel_.i == i, func(): sel_.i = i; it.erase("new"); refresh(), 76, Color(D.RARC[it.r])); var eq: bool = i == s.w if isw else i in s.eq; var l := lab(("• " if eq else "") + "St. %d" % (it.lv + 1), 13, INK, true); l.position = Vector2(8, 55); l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color.WHITE); b.add_child(l); gr.add_child(b)
 	var det := col([], 6); if sel_.i >= L.size(): sel_.i = 0
 	if L.size(): det = _detail(L[sel_.i], isw)
 	else: det.add_child(lab("Noch keine Relikte. Truhen und Elitegegner lassen welche fallen.", 17, Color(INK, .7), false, 260))
@@ -211,7 +212,7 @@ func _talents() -> Control:
 			var have: bool = i in s.tal.get(e, []); var a: Array = D.TALENT[e][i]; var free: bool = s.pts > 0 and not have and (i == 0 or (i - 1) in s.tal.get(e, [])); var b := tile(col([lab(a[0], 14, INK if have or free else Color(INK, .55), true, 108), lab(a[1], 12, Color(INK, .8 if have or free else .5), false, 108)], 0), have, func(): if free: s.pts -= 1; s.tal[e] = s.tal.get(e, []) + [i]; _new(); refresh(), 90, Color("#7ed86a") if free else Color.TRANSPARENT); b.custom_minimum_size = Vector2(124, 96); r.add_child(b)
 		v.add_child(r)
 	v.add_child(lab("Talente wirken nur im Element, das du gerade trägst. Jede Reihe geht von links nach rechts.", 15, Color(INK, .7))); return scroll(v)
-const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a"]; const SC := ["#ffffff", "#f6dcc6", "#e2b490", "#b98058", "#8a5a40"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a"]
+const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a"]; const SC := ["#fff1e8", "#f6dcc6", "#e2b490", "#b98058", "#8a5a40"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a"]
 func _look() -> Control:
 	var s: Dictionary = G().sv; var v := col([], 8)
 	var sw := func(k: String, L: Array):
@@ -244,7 +245,7 @@ func home_warp() -> void:
 	g.me.st = "free"; g.me.position = Vector3(3, 3, 9); g.me.vel = Vector3.ZERO; g.me.air = true; g.pots = g.max_pots(); g.fx.ring(g.me.position, 3, GOLD)
 func _forge() -> Control:
 	var g := G(); var s: Dictionary = g.sv; var gr := grid(5); if sel_.i >= s.weapons.size(): sel_.i = s.w
-	for i in s.weapons.size(): var it: Dictionary = s.weapons[i]; var b := tile(pic(wtex(it), 60), sel_.i == i, func(): sel_.i = i; refresh(), 76, Color(D.RARC[it.r])); var l := lab(("✓ " if i == s.w else "") + "St. %d" % (it.lv + 1), 13, INK, true); l.position = Vector2(8, 55); l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color.WHITE); b.add_child(l); gr.add_child(b)
+	for i in s.weapons.size(): var it: Dictionary = s.weapons[i]; var b := tile(pic(wtex(it), 60), sel_.i == i, func(): sel_.i = i; refresh(), 76, Color(D.RARC[it.r])); var l := lab(("• " if i == s.w else "") + "St. %d" % (it.lv + 1), 13, INK, true); l.position = Vector2(8, 55); l.add_theme_constant_override("outline_size", 6); l.add_theme_color_override("font_outline_color", Color.WHITE); b.add_child(l); gr.add_child(b)
 	var w: Dictionary = s.weapons[sel_.i]; var e := "e%d" % D.TH.find(w.th); var c1 := {"staub": int(20 * pow(1.13, w.lv) + 6 * w.lv), "stein": 3 + w.lv}; if w.lv >= 5: c1[e] = 1 + w.lv / 5
 	var c2 := {"staub": 40 + 14 * g.sv.lvl, e: 3 + w.r}; var c3 := {"staub": [120, 420, 1400, 0][w.r], e: [6, 12, 24, 0][w.r]}; var v := col([row([pic(wtex(w), 110), col([lab(iname(w), 22, INK, true, 260), lab("%s · Stufe %d" % [D.RARN[w.r], w.lv + 1], 16, Color(D.RARC[w.r]).darkened(.35), true)], 2)])], 8); for q in w.pk: v.add_child(lab(D.PERK[q[0]][0] + ": " + D.PERK[q[0]][1].replace("{}", str(int(q[1]))), 15))
 	var act := func(t: String, d: String, c: Dictionary, f: Callable, en := true): var ok: bool = en and g.homeb.pay_ok(c); var b := but(t, func(): g.homeb.pay(c); f.call(); _new(); g.sfx("mine"); g.save(); refresh(), ok, 160); b.disabled = not ok; v.add_child(row([b, col([lab(d, 15), lab(cost(c), 14, Color(INK, .7))], 0)], 12))
@@ -300,7 +301,7 @@ func touch_input(e: InputEvent) -> bool:
 		return false
 	if e is InputEventScreenTouch:
 		if e.pressed:
-			for k in hud.btn: if e.position.distance_to(hud.btn[k][0]) < hud.btn[k][1] + 10: G().inp.td[k] = true; tbtn[e.index] = k; return true
+			for k in hud.btn: if e.position.distance_to(hud.btn[k][0]) < hud.btn[k][1] + 10: G().inp.td[k] = true; G().inp.lat[k] = true; tbtn[e.index] = k; return true
 			if e.position.x < size.x * .42 and tj < 0: tj = e.index; hud.joy = e.position; hud.joyv = Vector2.ZERO
 			elif tl < 0: tl = e.index
 		else:

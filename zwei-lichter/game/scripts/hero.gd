@@ -1,7 +1,7 @@
 class_name Hero extends Node3D
 # anime figure assembled from parts; spring bones for hair, cape and skirt; blinking; expressions; weapon in hand or on the back
 const SPR := {"hair1": [.55, 9.0], "hair2": [.9, 7.0], "hair3": [1.2, 6.0], "hairL": [.5, 9.0], "hairR": [.5, 9.0], "cape1": [.7, 8.0], "cape2": [1.0, 6.5], "cape3": [1.3, 5.5], "skF": [.5, 9.0], "skB": [.8, 8.0]}
-var look := {"hair": 0, "hc": "#f2c46b", "sc": "#ffffff", "ec": "#5aa7ff", "theme": "bluete", "cut": 0}
+var look := {"hair": 0, "hc": "#f2c46b", "sc": "#fff1e8", "ec": "#5aa7ff", "theme": "bluete", "cut": 0}
 var skel: Skeleton3D
 var ap: AnimationPlayer
 var parts := {}

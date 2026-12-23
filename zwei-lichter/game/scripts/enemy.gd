@@ -9,7 +9,7 @@ var np := Vector3.ZERO; var nyaw := 0.0; var flash := 0.0; var bar: Node3D; var 
 
 func setup(o: Dictionary) -> void:
 	id = o.id; sp = o.sp; th = o.th; lv = o.lv; tier = o.get("tier", 0); boss = o.get("boss", false); aff = o.get("aff", []); elite = aff.size() > 0; title = o.get("title", ""); seed_ = o.get("s", id); d = D.EN[sp]; atks = d[8].duplicate(); atks.append_array(o.get("xa", [])); ph = id * 1.7
-	var pw := lv + tier * 25.0; mhp = (d[2] if not boss else 1700.0 if d[2] < 1000 else 2600.0) * (1 + .26 * pw) * (2.6 if elite else 1.0) * (1.6 if Game.I.coop() and boss else 1.25 if Game.I.coop() else 1.0) * o.get("hpk", 1.0); dmg = 9.0 * (1 + .105 * pw) * (1.25 if boss else 1.15 if elite else 1.0); spd = d[4] * (1.0 + .01 * tier * 5)
+	var pw := lv + tier * 25.0; mhp = (d[2] if not boss else (1700.0 if d[2] < 1000 else 2600.0) * (1.1 + minf(.6, lv * .02))) * (1 + .26 * pw) * (2.6 if elite else 1.0) * (1.6 if Game.I.coop() and boss else 1.25 if Game.I.coop() else 1.0) * o.get("hpk", 1.0); dmg = 9.0 * (1 + .105 * pw) * (1.25 if boss else 1.15 if elite else 1.0); spd = d[4] * (1.0 + .01 * tier * 5)
 	scl = d[7 - 1] * (2.1 if boss and d[2] < 500 else 1.25 if elite else 1.0) * (1.0 + .12 * sin(seed_ * 7.7)) if not (boss and d[2] >= 500) else d[6]
 	if "riesig" in aff: scl *= 1.5; mhp *= 1.5; spd *= .85
 	if "flink" in aff: spd *= 1.6

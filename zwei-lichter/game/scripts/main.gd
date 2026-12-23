@@ -6,7 +6,7 @@ var sv := {}; var playing := false; var haz_: Array = []; var picks: Array = [];
 var tsend := 0.0; var tsnap := 0.0; var tsave := 0.0; var tstream := 0.0; var stop_t := 0.0; var bandn := 0.0; var pots := 3; var bstat := {}; var combat := 0.0; var bossE: Enemy; var tutor := 0; var use_t := {}; var test := {}; var last_reg := ""
 const SAVE := "user://zwei_lichter.json"
 
-static func fresh() -> Dictionary: return {"v": 1, "name": "", "look": {"hair": 0, "hc": "#f2b0c0", "sc": "#ffffff", "ec": "#5aa7ff", "theme": "bluete", "cut": 0}, "el": "glut", "weapons": [{"type": "schwert", "th": "bluete", "r": 0, "lv": 0, "pk": []}], "w": 0, "relics": [], "eq": [-1, -1, -1, -1], "mats": {"holz": 12, "stein": 8, "staub": 60}, "xp": 0.0, "lvl": 1, "pts": 0, "tal": {}, "skill": {}, "ult": {}, "band": 0, "lit": {}, "build": [], "boats": ["bluete"], "boat": "bluete", "outfits": ["bluete0", "bluete1"], "pets": [], "pet": "", "kills": {}, "chests": {}, "time": 0, "tut": 0, "opt": {"vol": .7, "mus": .5, "q": 1, "sens": 1.0}}
+static func fresh() -> Dictionary: return {"v": 1, "name": "", "look": {"hair": 0, "hc": "#f2b0c0", "sc": "#fff1e8", "ec": "#5aa7ff", "theme": "bluete", "cut": 0}, "el": "glut", "weapons": [{"type": "schwert", "th": "bluete", "r": 0, "lv": 0, "pk": []}], "w": 0, "relics": [], "eq": [-1, -1, -1, -1], "mats": {"holz": 12, "stein": 8, "staub": 60}, "xp": 0.0, "lvl": 1, "pts": 0, "tal": {}, "skill": {}, "ult": {}, "band": 0, "lit": {}, "build": [], "boats": ["bluete"], "boat": "bluete", "outfits": ["bluete0", "bluete1"], "pets": [], "pet": "", "kills": {}, "chests": {}, "time": 0, "tut": 0, "opt": {"vol": .7, "mus": .5, "q": 1, "sens": 1.0}}
 func _ready() -> void:
 	I = self; Inp.setup(); process_priority = -5; sv = fresh(); _dice(); load_save()
 	Lib.lowq = OS.has_feature("web_android") or OS.has_feature("web_ios"); world.quality = .35 if Lib.lowq else 1.0
@@ -101,7 +101,16 @@ func send_state(_force := false) -> void: tsend = 0
 func push_profile() -> void: me.apply(prof()); calc(); tx({"t": "prof", "p": prof()}); save()
 
 # ---------------------------------------------------------------- main loop
+# keep it smooth: render coarser when frames are slow, sharper again when there is room
+var ft := .016; var fc := 3.0
+func _adapt(dt: float) -> void:
+	ft = lerpf(ft, minf(dt, .2), .05); fc -= dt; if fc > 0 or test.has("demo"): return
+	var v := get_viewport(); var top := .85 if Lib.lowq else 1.0; var s := v.scaling_3d_scale
+	if ft > .024 and s > .5: v.scaling_3d_scale = maxf(.5, s - .1); fc = 1.5
+	elif ft < .0175 and s < top: v.scaling_3d_scale = minf(top, s + .05); fc = 6.0
+	if ft > .03 and s <= .6 and v.msaa_3d != Viewport.MSAA_DISABLED: v.msaa_3d = Viewport.MSAA_DISABLED
 func _process(dt: float) -> void:
+	_adapt(dt / maxf(Engine.time_scale, .01))
 	dt = minf(dt, .05); if stop_t > 0: stop_t -= dt / maxf(Engine.time_scale, .01); if stop_t <= 0: Engine.time_scale = 1.0
 	inp.poll(not ui.blocking() and not ui.over_ui() and not ui.touch); fx.tick(dt); _haz(dt); _picks(dt); lvl.tick(dt); _camera(dt); _band(dt); _pet(dt); world.here = world.at(me.position); combat = maxf(0, combat - dt)
 	tstream -= dt; if tstream <= 0: tstream = .25; world.stream(me.position); _region()
