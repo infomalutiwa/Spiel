@@ -47,7 +47,8 @@ func _draw() -> void:
 	if me.stam < 99: draw_arc(s / 2 + Vector2(60, 0), 17, -PI / 2, -PI / 2 + TAU * me.stam / 100, 28, Color("#ffe27a") if me.stam > 25 else Color("#ff7a5a"), 5, true)
 	if g.coop(): var o := g.other; var P := L + Vector2(12, 62); draw_circle(P + Vector2(12, 12), 14, Color(D.ELC[o.el])); icon(o.el, P + Vector2(12, 12), 8, Color.WHITE); txt(P + Vector2(34, 9), o.pname, 14, Color.WHITE, 0, -1, fB); bar(Rect2(P + Vector2(34, 13), Vector2(150, 11)), ohp, Color("#7ee081") if ohp > .3 else Color("#ff6a6a"))
 	# boss
-	if is_instance_valid(g.bossE): var e := g.bossE; bhp = lerpf(bhp, clampf(e.hp / e.mhp, 0, 1), .15); var w := minf(560, s.x * .42); var x := s.x / 2 - w / 2; txt(Vector2(s.x / 2, 44), e.title, 24, Color("#fff1d0"), 1, -1, fB, 7); bar(Rect2(x, 54, w, 16), bhp, Color("#ff5a6e")); for i in [1, 2]: draw_rect(Rect2(x + w * i / 3.0 - 1, 56, 2, 12), Color(1, 1, 1, .5))
+	if is_instance_valid(g.bossE):
+		var e := g.bossE; bhp = lerpf(bhp, clampf(e.hp / e.mhp, 0, 1), .15); var w := minf(560, s.x * .42); var x := s.x / 2 - w / 2; txt(Vector2(s.x / 2, 44), e.title, 24, Color("#fff1d0"), 1, -1, fB, 7); bar(Rect2(x, 54, w, 16), bhp, Color("#ff5a6e")); for i in [1, 2]: draw_rect(Rect2(x + w * i / 3.0 - 1, 56, 2, 12), Color(1, 1, 1, .5))
 	else: bhp = 1.0
 	# quest
 	var q: Array = g.lvl.quest(); if q.is_empty(): q = g.ui.tutorial()

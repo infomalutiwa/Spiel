@@ -20,6 +20,7 @@ func _ready() -> void:
 		var q = JavaScriptBridge.eval("location.search"); for a in str(q).trim_prefix("?").split("&"): var kv := a.split("="); test[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	for a in OS.get_cmdline_user_args(): var kv := a.split("="); test[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	if test.has("demo"): add_child(load("res://scripts/demo.gd").new())
+	elif test.has("sim"): add_child(load("res://scripts/sim.gd").new())
 	elif test.has("join"): ui.join_link(test.join)
 
 # ---------------------------------------------------------------- roles
@@ -181,7 +182,8 @@ func _pet(dt: float) -> void:
 	if not is_instance_valid(pet): return
 	pet.visible = me.st not in ["boat", "ride"]; var d := me.position - me.fwd() * 1.1 + me.fwd().cross(Vector3.UP) * .9 - pet.position; d.y = 0; var ap: AnimationPlayer = pet.get_meta("ap")
 	if d.length() > 14: pet.position = me.position
-	elif d.length() > .9: pet.position += d.normalized() * minf(d.length() * 2.6, 9) * dt; pet.rotation.y = lerp_angle(pet.rotation.y, atan2(d.x, d.z), 1 - exp(-8 * dt)); if ap.current_animation != "move": ap.play("move", .2)
+	elif d.length() > .9:
+		pet.position += d.normalized() * minf(d.length() * 2.6, 9) * dt; pet.rotation.y = lerp_angle(pet.rotation.y, atan2(d.x, d.z), 1 - exp(-8 * dt)); if ap.current_animation != "move": ap.play("move", .2)
 	elif ap.current_animation != "idle": ap.play("idle", .2)
 	var g := world.ground(pet.position); pet.position.y = g if g > -500 else me.position.y
 
@@ -441,7 +443,7 @@ func hud_hurt() -> void: ui.hurt()
 
 # ---------------------------------------------------------------- saving
 func save() -> void:
-	if test.has("demo"): return
+	if test.has("demo") or test.has("sim"): return
 	sv.time = int(Time.get_unix_time_from_system()); if is_host(): sv.build = homeb.items; sv.lit = lvl.lit
 	var f := FileAccess.open(SAVE, FileAccess.WRITE); if f: f.store_string(JSON.stringify(sv)); f.close()
 func load_save() -> void:

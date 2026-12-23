@@ -74,7 +74,8 @@ func tick(dt: float) -> void:
 			var o := g.partner_or_spirit(); var a := g.me.position; var b := o.global_position; var ok := a.distance_to(b) < 30 and g.me.st not in ["down", "boat", "ride"]
 			for i in 4:
 				if st.on[i] >= 1.0: continue
-				if ok and Player._seg(pos(isl.spots[i]), a, b) < 1.4 and a.distance_to(b) > 3.0: st.on[i] = minf(1.0, st.on[i] + dt / 1.6); tch -= dt; if tch <= 0: tch = .15; ch = true
+				if ok and Player._seg(pos(isl.spots[i]), a, b) < 1.4 and a.distance_to(b) > 3.0:
+					st.on[i] = minf(1.0, st.on[i] + dt / 1.6); tch -= dt; if tch <= 0: tch = .15; ch = true
 				elif st.on[i] > 0: st.on[i] = maxf(0.0, st.on[i] - dt * .3)
 				if st.on[i] >= 1.0: st.p += 1; ch = true; _tone(isl.spots[i]); _pack(isl.spots[(i + 2) % 7], 2 + int(st.lv > 10))
 		"ansturm": 
@@ -155,7 +156,7 @@ func clear() -> void:
 func _build() -> void:
 	clear(); var g := G(); if st.is_empty() or st.type == "wild": return
 	var put := func(f: String, m: String, l: Vector2, s: float, k: String, i: int, col := 0.0): var n := Lib.model(f, m); add_child(n); n.position = pos(l); n.scale = Vector3.ONE * s; objs.append({"n": n, "k": k, "i": i, "l": l, "y": n.position.y}); if col > 0: isl.extra.append(Vector3(l.x, l.y, col))
-	var e = "env_" + D.TH[isl.biome]; put.call("home", "laterne", Vector2.ZERO, 1.45, "center", 0, .5)
+	var e = "env_" + D.TH[isl.biome]; put.call(e, "lantern", Vector2.ZERO, 1.9, "center", 0, .6)
 	match st.type:
 		"laternen": for i in 3: put.call(e, "lantern", isl.spots[i * 2], 1.35, "lamp", i, .5); put.call(e, "flame", isl.spots[i * 2], 1.35, "flame", i)
 		"scherben": for i in 7: put.call(e, "shard", isl.spots[i], .9, "shard", i)
@@ -166,6 +167,9 @@ func _draw(dt: float) -> void:
 	for o in objs:
 		if not is_instance_valid(o.n): continue
 		var i: int = o.i; var n: Node3D = o.n; if st.is_empty() or st.on.size() <= i: continue
+		if o.k == "center" and st.type == "boss":
+			var dn: bool = st.go and not st.end; n.position.y = move_toward(n.position.y, o.y - (9.0 if dn else 0.0), dt * 6); isl.extra.clear()
+			if not dn: isl.extra.append(Vector3(0, 0, .6))
 		match o.k:
 			"center": Lib.param(n, "tint", Color(1.25, 1.2, 1.0) if st.end or st.type in ["wacht", "seelen"] else Color(.55, .55, .7)); if st.type == "wacht" and st.go and randf() < dt * 2: g.fx.ring(n.position, 4.5, Color("#ffe0a0"), .8)
 			"flame": n.visible = st.on[i] == 2 or (st.on[i] == 1 and fmod(t, .4) < .2)

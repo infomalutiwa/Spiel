@@ -87,6 +87,7 @@ func _sit(it: Dictionary) -> void:
 func _harv(it: Dictionary, i: int, dt: int, now: int) -> void:
 	var G := Game.I; if not G.sv.has("harv"): G.sv.harv = {}
 	G.sv.harv[str(i)] = now; var p := isl().position + Vector3(it.x, isl().h(it.x, it.z) + 1, it.z); G.me.hero.play("pick", 1.3, .1, true); G.me.ct = .6
-	if it.k == "feld": for j in 4: G.pick("e%d" % (randi() % 3), p, 1)
+	if it.k == "feld":
+		for j in 4: G.pick("e%d" % (randi() % 3), p, 1)
 	else: for j in 8: G.pick("staub", p, int(clampf(dt / 60.0, 1, 480) * (1 + .1 * G.sv.lvl) / 4) + 1)
 	if it.k == "feld": G.me.heal(G.me.mhp); G.pots = G.max_pots()

@@ -37,7 +37,8 @@ func _control(dt: float) -> void:
 	if G.paused_ui(): I = G.no_inp
 	if st == "down":
 		hero.play("down"); var p := G.partner(); var close: bool = p and p.st != "down" and p.position.distance_to(position) < 2.6
-		if close or (not G.coop() and G.spirit_ready()): rev += dt / 3.0; if rev >= 1: revive(.5)
+		if close or (not G.coop() and G.spirit_ready()):
+			rev += dt / 3.0; if rev >= 1: revive(.5)
 		else: rev = maxf(0, rev - dt * .3); stt += dt; if stt > (12.0 if G.coop() else 3.0): G.wipe()
 		return
 	if st == "boat": _sail(dt, I); return
@@ -196,7 +197,7 @@ func do_cast(e: Dictionary) -> void:     # both clients; damage only by the owne
 		"recall": var a := position; var b: Vector3 = e.o; fx.run(.22, func(t, _d): if real: position = a.lerp(b, minf(1, t / .2)); vy = 0, func(): fx.ring(b, 3, Color("#ffe0a0")); G.me.heal(G.me.mhp * .18); fx.ball(b, 2.5, Color("#ffe0a0")); dmg.call(b, 3.5, 1.4, {"kb": 5.0}))
 		"sling":
 			var a := position; var b := _reach(f, 13)
-			fx.run(.32, func(t, _d): if real: position = a.lerp(b, minf(1, t / .3)) + Vector3(0, sin(minf(1, t / .3) * PI) * 1.2, 0); vy = 0; fx.ball(me.c(), .8, col, .2), func(): fx.quake(.5); fx.ball(b, 4, col, .5); fx.burst(b, col, 24, 9); if real: position = b; dmg.call(b, 4.0, 2.8 * S.get("band", 1.0), {"kb": 7.0, "band": 1}))
+			fx.run(.32, func(t, _d): if real: position = a.lerp(b, minf(1, t / .3)) + Vector3(0, sin(minf(1, t / .3) * PI) * 1.2, 0); vy = 0; fx.ball(me.c(), .8, col, .2), func(): fx.quake(.5); fx.ball(b, 4, col, .5); fx.burst(b, col, 24, 9); if real: position = b; band_cut(a, 1.6, true); dmg.call(b, 4.0, 2.8 * S.get("band", 1.0), {"kb": 7.0, "band": 1}))
 		"bind": for en in G.foes(e.o.lerp(position, .5), 9): fx.beam(c(), en.c(), Color("#ffe0a0"), .1, .8); fx.ring(en.position, 1.4, Color("#ffe0a0"), 1.0, 1.0); if real: G.hit(en, 1.0 * S.get("band", 1.0), "", {"stun": 2.4, "band": 1})
 		"sun": var top := g + Vector3(0, 16, 0); var sn := fx.node(Lib.mesh("common", "ball"), FX.sh("glow"), top); sn.material_override.set_shader_parameter("col", col); sn.material_override.set_shader_parameter("a", 1.6); fx.circle(g, A.r, 1.6, col); fx.run(1.6, func(t, _d): sn.scale = Vector3.ONE * minf(1, t / .9) * 6; sn.position = top.lerp(g, pow(clampf((t - .9) / .7, 0, 1), 2)), func(): sn.queue_free(); fx.ball(g, A.r * 1.2, Color("#ffd08a"), .9, 0.0); fx.ball(g, A.r, col, .7); fx.ring(g, A.r * 1.6, col, .8); fx.burst(g, col, 60, 16, .5); fx.quake(1); G.sfx("boom", g); dmg.call(g, A.r, m, {"kb": 8.0}))
 		"phoenix": buff["phoenix"] = A.t; fx.ball(c(), 4, col, .8); dmg.call(position, 5, 2.0)

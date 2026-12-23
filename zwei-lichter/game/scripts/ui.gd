@@ -107,7 +107,8 @@ func boss(_e) -> void: hud.bhp = 1.0
 # first steps
 func tutorial() -> Array:
 	var g := G(); var h := g.world.here; var t: bool = touch
-	if g.sv.lit.size() == 0 and not g.homeb.has("schmiede") and g.sv.tut == 0:
+	if h and h.kind == "level" and g.lvl.lit.has(str(h.level)) and g.me.st != "boat": return ["Insel erleuchtet", "Sammelt Beute und Kisten", "Ruft das Boot am Inselrand für die nächste Insel"]
+	if g.sv.lit.size() == 0 and not g.homeb.has("schmiede") and g.sv.tut == 0 and h and h.kind == "home":
 		var m: Dictionary = g.sv.mats; if m.holz < 20 or m.stein < 20: return ["Willkommen zuhause", "Sammle Holz und Stein (%s)" % ("Handknopf" if t else "Taste E"), "Holz %d / 20   Stein %d / 20" % [mini(20, m.holz), mini(20, m.stein)]]
 		return ["Baut eure Schmiede", "Öffne das Baumenü" + ("" if t else " mit B"), "Danach könnt ihr Waffen verbessern"]
 	if g.lvl.lit.size() < 50: var n := next_isl(); return ["Bringt das Licht zurück", ("Ruf das Boot am Inselrand" if g.me.st != "boat" else "Folge der Lichtsäule"), "Nächstes Ziel: Insel %d, %s" % [n.level + 1, D.BIOME[n.biome].n]] if n else []
@@ -273,9 +274,10 @@ func _map() -> Control:
 		if z.h: var s: Island = z.h; var lit: bool = s.kind != "level" or g.lvl.lit.has(str(s.level)); var r := Rect2(14, n.size.y - 92, 440, 78); n.draw_style_box(sb(CREAM, 14, 0), r); n.draw_string(fB, r.position + Vector2(16, 30), "Insel %d · %s" % [s.level + 1, D.BIOME[s.biome].n] if s.kind == "level" else "Zuhause" if s.kind == "home" else "Kleine Insel", 0, 410, 20, INK); n.draw_string(fN, r.position + Vector2(16, 56), ("%s · empfohlen ab Stufe %d%s" % [D.LEVEL[s.ltype][0], maxi(1, int(s.level * .9)), " · Nebelflut %d" % g.lvl.lit[str(s.level)] if lit else ""]) if s.kind == "level" else "Eine Truhe und ein paar Gegner" if s.kind == "islet" else "Bauen, schmieden, ausruhen", 0, 410, 16, Color(INK, .8)))
 	n.gui_input.connect(func(e):
 		if e is InputEventMouseMotion: if e.button_mask: z.o -= e.relative / z.s
-		if e is InputEventMouseButton and e.pressed: if e.button_index == MOUSE_BUTTON_WHEEL_UP: z.s = minf(3, z.s * 1.15)
-		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: z.s = maxf(.3, z.s / 1.15)
-		else: z.h = null; for s in G().world.islands: if P.call(s.position).distance_to(e.position) < maxf(18, s.R * z.s): z.h = s; break)
+		if e is InputEventMouseButton and e.pressed:
+			if e.button_index == MOUSE_BUTTON_WHEEL_UP: z.s = minf(3, z.s * 1.15)
+			elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: z.s = maxf(.3, z.s / 1.15)
+			else: z.h = null; for s in G().world.islands: if P.call(s.position).distance_to(e.position) < maxf(18, s.R * z.s): z.h = s; break)
 	var tm := Timer.new(); tm.wait_time = .05; tm.autostart = true; tm.timeout.connect(n.queue_redraw); n.add_child(tm); return n
 func _emotes() -> void:
 	var h := row([]); for q in [["Winken", "wave"], ["Jubeln", "cheer"], ["Tanzen", "dance"], ["Umarmen", "hug"], ["Sitzen", "sit"]]: h.add_child(but(q[0], func(): close(); _emo(q[1]), false, 110))

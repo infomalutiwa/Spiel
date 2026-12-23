@@ -9,7 +9,7 @@ var np := Vector3.ZERO; var nyaw := 0.0; var flash := 0.0; var bar: Node3D; var 
 
 func setup(o: Dictionary) -> void:
 	id = o.id; sp = o.sp; th = o.th; lv = o.lv; tier = o.get("tier", 0); boss = o.get("boss", false); aff = o.get("aff", []); elite = aff.size() > 0; title = o.get("title", ""); seed_ = o.get("s", id); d = D.EN[sp]; atks = d[8].duplicate(); atks.append_array(o.get("xa", [])); ph = id * 1.7
-	var pw := lv + tier * 25.0; mhp = d[2] * (1 + .26 * pw) * (14.0 if boss and d[2] < 500 else 2.6 if elite else 1.0) * (1.6 if Game.I.coop() and boss else 1.25 if Game.I.coop() else 1.0) * o.get("hpk", 1.0); dmg = 9.0 * (1 + .105 * pw) * (1.25 if boss else 1.15 if elite else 1.0); spd = d[4] * (1.0 + .01 * tier * 5)
+	var pw := lv + tier * 25.0; mhp = (d[2] if not boss else 1700.0 if d[2] < 1000 else 2600.0) * (1 + .26 * pw) * (2.6 if elite else 1.0) * (1.6 if Game.I.coop() and boss else 1.25 if Game.I.coop() else 1.0) * o.get("hpk", 1.0); dmg = 9.0 * (1 + .105 * pw) * (1.25 if boss else 1.15 if elite else 1.0); spd = d[4] * (1.0 + .01 * tier * 5)
 	scl = d[7 - 1] * (2.1 if boss and d[2] < 500 else 1.25 if elite else 1.0) * (1.0 + .12 * sin(seed_ * 7.7)) if not (boss and d[2] >= 500) else d[6]
 	if "riesig" in aff: scl *= 1.5; mhp *= 1.5; spd *= .85
 	if "flink" in aff: spd *= 1.6
@@ -43,7 +43,7 @@ func gy(p: Vector3) -> float: return Game.I.world.ground(p)
 
 func _process(dt: float) -> void:
 	var G := Game.I; dt = minf(dt, .05); ph += dt
-	if flash > 0: flash -= dt * 6; Lib.param(rig, "flash", Color(1, 1, 1, clampf(flash, 0, .85)))
+	if flash > 0: flash -= dt * 7; Lib.param(rig, "flash", Color(1, 1, 1, clampf(flash * (.3 if boss else .65), 0, .65)))
 	if dead: stt -= dt; Lib.param(rig, "dissolve", clampf(1.0 - stt / .9, 0, 1)); Lib.param(rig, "aura", Color(D.bio(D.TH.find(th), "acc"), .4)); if stt <= 0: queue_free(); return
 	if dead: return
 	slow = maxf(0, slow - dt); shield = maxf(0, shield - dt); root_ = maxf(0, root_ - dt); hitcd -= dt; frost = maxf(0, frost - dt * .25); poise = maxf(0, poise - dt * .4)
@@ -52,7 +52,8 @@ func _process(dt: float) -> void:
 	if burn > 0:
 		burn -= dt; trail_t -= dt; if trail_t <= 0: trail_t = .5; G.fx.burst(c(), Color("#ff8a3a"), 4, 3, .14, -4); if G.is_host(): _dmg(burnd * .5, "glut", false, null)
 	if bar and bar.visible: var cam := get_viewport().get_camera_3d(); if cam: bar.global_basis = cam.global_basis; bar.scale = Vector3.ONE * clampf(cam.global_position.distance_to(global_position) / 9.0, .35, 1.6)
-	if hidden_ > 0: hidden_ -= dt; rig.visible = false; if hidden_ <= 0: rig.visible = true
+	if hidden_ > 0:
+		hidden_ -= dt; rig.visible = false; if hidden_ <= 0: rig.visible = true
 	else: rig.visible = G.cam.position.distance_to(position + Vector3(0, hgt * .5, 0)) > rad + 1.3
 	if G.is_host(): _think(dt)
 	else:
@@ -86,8 +87,9 @@ func _think(dt: float) -> void:
 	if not tgt: 
 		if position.distance_to(home) > 4 and aggro: _go(home, .8, dt)
 		else: aggro = false; if fmod(ph, 5.0) < dt: wander = home + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4))
-		if not aggro: if position.distance_to(wander) > .6 and wander != Vector3.ZERO and d[7] != "still" and d[7] != "burrow": _go(wander, .35, dt)
-		else: play("idle")
+		if not aggro:
+			if position.distance_to(wander) > .6 and wander != Vector3.ZERO and d[7] != "still" and d[7] != "burrow": _go(wander, .35, dt)
+			else: play("idle")
 		_ground(); return
 	var to := tgt.global_position - position; to.y = 0; var ds := to.length() - rad - .35; var want := atan2(to.x, to.z)
 	if boss and hp < mhp * (.66 - .33 * phase) and phase < 2: phase += 1; G.boss_phase(self)
@@ -137,8 +139,9 @@ func attack(e: Dictionary) -> void:
 	var G := Game.I; var a: Array = atks[mini(int(e.k), atks.size() - 1)]; var P: Dictionary = a[6]; var g: Vector3 = Game.a2v(e.g); var w: float = a[3] * (1.0 - .12 * phase); var dm: float = dmg * a[4]; st = "atk"; position = Game.a2v(e.p) if not G.is_host() and position.distance_to(Game.a2v(e.p)) > 2 else position; yaw = e.y; nyaw = yaw; stt = w + .55; var r := RandomNumberGenerator.new(); r.seed = int(e.s); var f := fwd(); var k := scl if boss else 1.0
 	var clip: String = a[1]; var L := ap.get_animation(clip).length if ap.has_animation(clip) else 1.0; play(clip, clampf(L * .5 / w, .5, 1.8), true); var col := Color("#ff4a3a"); var me := self; var ac := D.bio(D.TH.find(th), "acc")
 	match a[0]:
-		"arc", "bite", "stomp": 
-			if P.get("a", 180) >= 180 or a[0] == "stomp": G.haz({"k": "circle", "p": position, "r": P.r * k + rad * .4, "w": w, "dmg": dm})
+		"stomp": var o := g - position; o.y = 0; G.haz({"k": "circle", "p": position + o.limit_length(a[2] * .8), "r": P.r * k + .3, "w": w, "dmg": dm, "boom": 1})
+		"arc", "bite": 
+			if P.get("a", 180) >= 180 : G.haz({"k": "circle", "p": position, "r": P.r * k + rad * .4, "w": w, "dmg": dm})
 			else: G.haz({"k": "cone", "p": position, "y": yaw, "r": P.r * k + rad * .6, "a": P.a, "w": w, "dmg": dm, "sl": ac})
 		"combo":
 			for i in P.n: G.fx.later(i * .38, func(): if is_instance_valid(me) and not me.dead and me.frozen <= 0: G.haz({"k": "cone", "p": me.position + f * i * .5, "y": yaw + (i % 2 - .5) * .5, "r": P.r * k, "a": P.a, "w": w * (1.0 if i == 0 else .7), "dmg": dm, "sl": ac}))
@@ -173,7 +176,7 @@ func attack(e: Dictionary) -> void:
 		"rain", "bolts", "roots", "pillars":
 			for i in P.n: var q = g + Vector3(r.randf_range(-1, 1), 0, r.randf_range(-1, 1)) * (0.0 if i == 0 else 5.5) if a[0] != "pillars" else position + f * (2.0 + i * 2.0); G.fx.later(i * .12, func(): G.haz({"k": "circle", "p": q, "r": P.get("r", 1.5), "w": w, "dmg": dm, "bolt": int(a[0] == "bolts"), "grow": {"rain": "shard", "bolts": "", "roots": "node", "pillars": "ruin"}[a[0]], "th": th, "boom": 1}))
 		"mines": for i in P.n: G.haz({"k": "mine", "p": position + Vector3(r.randf_range(-4, 4), 0, r.randf_range(-4, 4)), "r": P.r, "dmg": dm})
-		"cloud": G.fx.later(w, func(): if is_instance_valid(me) and not me.dead: G.haz({"k": "pool", "p": me.position, "r": P.r, "t": P.t, "dmg": dm, "c": "#b8e06a"}))
+		"cloud": G.fx.later(w, func(): if is_instance_valid(me) and not me.dead: G.haz({"k": "pool", "p": me.position + (g - me.position).limit_length(a[2] * .7), "r": P.r, "t": P.t, "dmg": dm, "c": "#b8e06a"}))
 		"tornado": G.fx.later(w, func(): if is_instance_valid(me) and not me.dead: G.haz({"k": "tornado", "p": me.position + f * 1.5, "v": f * 4.5, "t": P.t, "dmg": dm}))
 		"gravity": G.haz({"k": "gravity", "p": g, "r": P.r, "w": w, "t": P.t, "dmg": dm})
 		"pull": G.haz({"k": "line", "p": position, "y": yaw, "len": P.len, "wd": .7, "w": w, "dmg": dm, "pull": position})
@@ -210,7 +213,8 @@ func _act(dt: float) -> void:
 			if act.k == "spin" and act.mv > 0 and on: var tp: Player = G.player_by(act.tp); if tp: var o := tp.global_position - position; o.y = 0; var q: Vector3 = position + o.limit_length(1) * act.mv * dt; if gy(q) > -500: position = q
 			if act.n <= 0:
 				act.n = .16; var f := fwd(); var m := position + Vector3(0, hgt * .5, 0)
-				if act.k == "breath": for i in 3: var y: float = yaw + randf_range(-1, 1) * deg_to_rad(act.a); G.fx.beam(m + f * rad, m + Vector3(sin(y), -.05, cos(y)) * act.r, act.c, .35, .3)
+				if act.k == "breath":
+					for i in 3: var y: float = yaw + randf_range(-1, 1) * deg_to_rad(act.a); G.fx.beam(m + f * rad, m + Vector3(sin(y), -.05, cos(y)) * act.r, act.c, .35, .3)
 				elif act.k == "beam": G.fx.beam(m, m + f * act.r, act.c, .32, .22); G.fx.burst(m + f * act.r * randf(), act.c, 3, 3)
 				else: G.fx.slash(m, randf() * TAU, act.r, 150, Color(1, .8, .8), randf_range(-.1, .1))
 				var to := L.global_position - position; to.y = 0; var ds := to.length(); var hit := false
