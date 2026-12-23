@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"><title>Zwei Lichter</title><meta name="theme-color" content="#8ec8f0">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#8ec8f0;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none}
+#l{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(#6cb4ec,#cfe9f7 62%,#fff);color:#2f3650;font:600 17px ui-rounded,"Nunito","Segoe UI",system-ui,sans-serif;transition:opacity .7s}
+#l.x{opacity:0;pointer-events:none}#b{text-align:center;width:min(80vw,340px)}h1{font-size:clamp(34px,8vw,52px);margin:0 0 26px;letter-spacing:-.01em}
+#g{height:10px;border-radius:9px;background:#2f365026;overflow:hidden}#p{height:100%;width:0;border-radius:9px;background:#f2c063;transition:width .2s}#m{margin-top:14px;min-height:3em;line-height:1.45}
+.o{display:inline-block;width:20px;height:20px;border-radius:50%;margin:0 9px 18px;animation:f 2.4s ease-in-out infinite}.o:nth-child(1){background:#ff8a3c}.o:nth-child(2){background:#55b9f2;animation-delay:-1.2s}@keyframes f{50%{transform:translateY(-12px)}}@media (prefers-reduced-motion:reduce){.o{animation:none}}
+</style>$GODOT_HEAD_INCLUDE</head><body><canvas id="canvas" tabindex="-1">Dein Browser kann das Spiel leider nicht anzeigen.</canvas>
+<div id="l"><div id="b"><i class="o"></i><i class="o"></i><h1>Zwei Lichter</h1><div id="g"><div id="p"></div></div><div id="m" role="status">Die Inseln steigen auf …</div></div></div>
+<script src="$GODOT_URL"></script><script>
+const cfg=$GODOT_CONFIG,m=document.getElementById('m'),p=document.getElementById('p'),l=document.getElementById('l');
+const miss=Engine.getMissingFeatures({threads:$GODOT_THREADS_ENABLED});
+document.addEventListener('contextmenu',e=>e.preventDefault());
+if(miss.length)m.textContent='Dein Browser unterstützt das Spiel nicht: '+miss.join(', ');
+else new Engine(cfg).startGame({onProgress(c,t){if(t>0){p.style.width=Math.min(100,c/t*100)+'%';if(c>=t)m.textContent='Gleich geht es los …'}}}).then(()=>{l.classList.add('x');setTimeout(()=>l.remove(),900)},e=>{m.textContent='Das Laden hat nicht geklappt. Lade die Seite neu. ('+(e&&e.message||e)+')'});
+</script></body></html>

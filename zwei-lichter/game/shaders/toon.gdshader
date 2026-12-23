@@ -10,7 +10,7 @@ uniform vec4 aura : source_color = vec4(0.0);
 uniform float glow = 1.0;
 uniform float dissolve = 0.0;
 uniform float wind = 1.0;
-varying float kind;
+varying flat float kind;
 varying vec3 nrm;
 varying vec3 opos;
 

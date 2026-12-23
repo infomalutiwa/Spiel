@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_front, unshaded, shadows_disabled;
 uniform float width = 0.0045;
 uniform float dissolve = 0.0;
-varying float kind;
+varying flat float kind;
 void vertex() {
 	kind = floor(UV.x * 8.0 + .5);
 	vec4 p = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
