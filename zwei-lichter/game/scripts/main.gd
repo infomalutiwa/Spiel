@@ -1,12 +1,12 @@
 class_name Game extends Node3D
 static var I: Game
 var world := World.new(); var fx := FX.new(); var ui: UI; var net := Net.new(); var inp := Inp.new(); var no_inp := Inp.new(); var aud := Aud.new(); var lvl = Level.new(); var homeb := Home.new()
-var me := Player.new(); var other: Player; var players: Array = []; var enemies := {}; var nid := 1; var cam := Camera3D.new(); var cam_yaw := 0.6; var cam_p := .32; var cam_d := 6.4; var cam_pos := Vector3.ZERO
+var me := Player.new(); var other: Player; var players: Array = []; var enemies := {}; var nid := 1; var cam := Camera3D.new(); var cam_yaw := 0.6; var cam_p := .32; var cam_d := 5.5; var cam_pos := Vector3.ZERO
 var sv := {}; var playing := false; var haz_: Array = []; var picks: Array = []; var band: MeshInstance3D; var bandm: ShaderMaterial; var band_flash := 0.0; var spirit: Node3D; var spirit_cd := 0.0; var spv := Vector3.ZERO; var pet: Node3D; var pett := ""
 var tsend := 0.0; var tsnap := 0.0; var tsave := 0.0; var tstream := 0.0; var stop_t := 0.0; var bandn := 0.0; var pots := 3; var bstat := {}; var combat := 0.0; var bossE: Enemy; var tutor := 0; var use_t := {}; var test := {}; var last_reg := ""
 const SAVE := "user://zwei_lichter.json"
 
-static func fresh() -> Dictionary: return {"v": 1, "name": "", "look": {"hair": 0, "hc": "#f2b0c0", "sc": "#fff1e8", "ec": "#5aa7ff", "theme": "bluete", "cut": 0}, "el": "glut", "weapons": [{"type": "schwert", "th": "bluete", "r": 0, "lv": 0, "pk": []}], "w": 0, "relics": [], "eq": [-1, -1, -1, -1], "mats": {"holz": 12, "stein": 8, "staub": 60}, "xp": 0.0, "lvl": 1, "pts": 0, "tal": {}, "skill": {}, "ult": {}, "band": 0, "lit": {}, "build": [], "boats": ["bluete"], "boat": "bluete", "outfits": ["bluete0", "bluete1"], "pets": [], "pet": "", "kills": {}, "chests": {}, "time": 0, "tut": 0, "opt": {"vol": .7, "mus": .5, "q": 1, "sens": 1.0}}
+static func fresh() -> Dictionary: return {"v": 1, "name": "", "look": {"hair": 0, "hc": "#f2b0c0", "sc": "#fff1e8", "ec": "#5aa7ff", "theme": "bluete", "cut": 0, "eyes": 0, "body": 0}, "el": "glut", "weapons": [{"type": "schwert", "th": "bluete", "r": 0, "lv": 0, "pk": []}], "w": 0, "relics": [], "eq": [-1, -1, -1, -1], "mats": {"holz": 12, "stein": 8, "staub": 60}, "xp": 0.0, "lvl": 1, "pts": 0, "tal": {}, "skill": {}, "ult": {}, "band": 0, "hero": "", "asc": 0, "sl": {}, "star": {}, "lit": {}, "build": [], "boats": ["bluete"], "boat": "bluete", "outfits": ["bluete0", "bluete1"], "pets": [], "pet": "", "kills": {}, "chests": {}, "time": 0, "tut": 0, "opt": {"vol": .7, "mus": .5, "q": 1, "sens": 1.0}}
 func _ready() -> void:
 	I = self; Inp.setup(); process_priority = -5; sv = fresh(); _dice(); load_save()
 	Lib.lowq = OS.has_feature("web_android") or OS.has_feature("web_ios"); world.quality = .35 if Lib.lowq else 1.0
@@ -67,6 +67,7 @@ func on_event(e: Dictionary) -> void:
 		"respawn": _respawn()
 		"tone": sfx("light" if false else "rare", e.p); fx.ring(e.p, 6, Color("#ffe8a0"), .9); fx.beam(e.p, e.p + Vector3(0, 24, 0), Color("#ffe8a0"), .7, 1.2)
 		"open": lvl.open_chest(e.id, e.i, false)
+		"rise": var p := player_by(e.pid); if p: var cc := Color(p.elc()); p.hero.play("cheer", .8, .15, true); p.ct = 2.2; p.hero.face(1, 3); fx.beam(p.position, p.position + Vector3(0, 40, 0), Color("#fff0c0"), 1.4, 2.2); fx.ring(p.position, 7, cc, 1.0); fx.ball(p.c(), 3.0, cc, .9); fx.burst(p.c(), cc, 40, 8); sfx("light", p.position); fx.quake(.4)
 		"emote": var p := player_by(e.pid); p.emote = e.a; if p != me: p.hero.play(e.a); p.ct = 4.0; p.hero.face(1, 4)
 		"build": homeb.sync(e.b)
 		"heart": _heart(e)
@@ -96,7 +97,7 @@ func on_state(s: String) -> void:
 		if coop(): other.queue_free(); other = null; players = [me]; me.pid = 0; ui.on_partner(false)
 		if s == "closed" or net.role == "guest": net.stop(); lvl.lit = sv.lit; homeb.sync(sv.build); clear_enemies(); lvl.sync({})
 	ui.on_net(s)
-func prof() -> Dictionary: return {"name": sv.name if sv.name != "" else "Licht", "look": sv.look, "el": sv.el, "w": sv.weapons[sv.w], "boat": sv.boat}
+func prof() -> Dictionary: return {"name": sv.name if sv.name != "" else Rise.HEROES[sv.hero][0] if Rise.HEROES.has(sv.hero) else "Licht", "look": sv.look.merged({"asc": sv.asc if sv.opt.get("glanz", true) else 0, "glow": D.ELC[sv.el]}, true), "el": sv.el, "w": sv.weapons[sv.w], "boat": sv.boat}
 func send_state(_force := false) -> void: tsend = 0
 func push_profile() -> void: me.apply(prof()); calc(); tx({"t": "prof", "p": prof()}); save()
 
@@ -135,7 +136,7 @@ func _region() -> void:
 	var h := world.here; if not h or not playing: return
 	var k := str(h.id); var un = h.kind == "level" and not lvl.lit.has(str(h.level)); world.sat = .62 if un else 1.0; world.fogk = (.42 if un else 1.0) * (.35 if "dunkel" in rules() else 1.0); aud.mood(h.biome if h.kind != "home" else -1, combat > 0, is_instance_valid(bossE))
 	if k != last_reg: last_reg = k; if h.kind != "islet": ui.region("Zuhause" if h.kind == "home" else D.BIOME[h.biome].n, "Eure Insel" if h.kind == "home" else "Insel %d · %s%s" % [h.level + 1, D.LEVEL[h.ltype][0], " · erleuchtet" if not un else ""])
-func _dice() -> void: sv.el = D.EL.pick_random(); sv.look.hair = randi() % 12; sv.look.hc = UI.HC.pick_random(); sv.look.ec = UI.EC.pick_random(); sv.look.cut = randi() % 2
+func _dice() -> void: Rise.wear(sv, Rise.FREE[int(Time.get_unix_time_from_system() * 1000.0) / 7 % 4])
 func _unhandled_input(e: InputEvent) -> void:
 	if ui and ui.touch_input(e): return
 	if e is InputEventMouseMotion and playing and not ui.blocking() and e.relative.length() < 260 and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)): look(e.relative * .0032)
@@ -217,6 +218,7 @@ func hit(e: Enemy, mult: float, el: String, o := {}) -> void:       # called by 
 	if "perfect" in me.buff: k *= 1.5
 	if "glas" in rules(): k *= 2
 	if tal("glut", 1) and me.hp < me.mhp * .5: k *= 1.12
+	if "drache" in me.buff: k *= 1.4
 	var cr: bool = randf() < S.crit and not o.has("band"); if cr: k *= S.critd
 	k *= randf_range(.93, 1.07); combat = 6
 	var col := Color(D.ELC[el]) if el != "" else Color("#fff6e0"); fx.number(e.c() + Vector3(0, e.hgt * .3, 0), str(int(k)) + ("!" if cr else ""), Color("#ffd24a") if cr else col.lerp(Color.WHITE, .35), 1.35 if cr else .85 if not o.has("band") else .65)
@@ -346,6 +348,7 @@ func drops(k: Dictionary) -> void:
 	var gold: float = (1.0 + me.S.get("gold", 0.0)) * (1.5 if "raserei" in rules() else 1.0); var b := D.TH.find(k.th); var n := 1 if not k.el else 4; if k.b: n = 12
 	for i in n: pick("staub", k.p, int((3 + k.lv * .5) * gold * randf_range(.8, 1.3)) + 1)
 	if randf() < (.12 + (.12 if tal("wurzel", 4) else 0.0) + (.3 if "herz" in rules() else 0.0)) or k.b: pick("herz", k.p, 1)
+	if k.b or k.el and randf() < .5: pick("kern", k.p, 3 + k.tr if k.b else 1)
 	if randf() < .22 or k.el or k.b: pick("e%d" % b, k.p, 1 if not k.b else 4)
 	if randf() < (.05 if not k.el else .55) or k.b: pick_item(roll(k.lv + k.tr * 25, .1 if not k.el else .5, k.th), k.p)
 	if k.b: pick_item(roll(k.lv + k.tr * 25 + 1, 1.0, k.th), k.p); pick_item(roll_relic(k.lv + k.tr * 25 + 1, 1.0), k.p)
@@ -386,11 +389,13 @@ func calc() -> void:
 	S.cd = minf(.6, s.cd / 100 + (.15 if tal(sv.el, 3) else 0.0)); S.spd = 1 + s.spd / 100 + (.1 if has.call("sturm", 2) else 0.0) + (.1 if tal("sturm", 0) else 0.0); S.band = 1 + s.band / 100 + g.call("band") + (.4 if has.call("band", 2) else 0.0) + (.05 if homeb.has("statue") else 0.0); S.ult = 1 + s.ult / 100 + g.call("ult") + (.25 if tal(sv.el, 5) else 0.0)
 	S.aspd = 1 + g.call("speed"); S.leech = g.call("leech"); S.burst = g.call("burst"); S.chain = g.call("chain"); S.slow = g.call("slow"); S.execute = 1 + g.call("execute"); S.first = 1 + g.call("first"); S.third = 1 + g.call("third"); S.echo = g.call("echo"); S.p_blade = pk.get("blade", 0); S.gold = g.call("gold"); S.skill = 1 + g.call("skill") + (.2 if has.call("stern", 2) else 0.0); S.p_dash = pk.get("dash", 0); S.heart = pk.get("heart", 0); S.giant = 1 + g.call("giant") + (.25 if has.call("nebel", 2) else 0.0)
 	S.def = (1 - g.call("guard")) * (.88 if has.call("fels", 2) else 1.0) * (.9 if tal("frost", 1) else 1.0); S.thorns = (.6 if tal("wurzel", 2) else 0.0) + (.5 if has.call("dorn", 2) else 0.0)
-	var h = 100.0 * (1 + .09 * (sv.lvl - 1)) * (1 + s.hp / 100 + (.2 if has.call("herz", 2) else 0.0) + (.2 if tal("wurzel", 0) else 0.0) + (.3 if homeb.has("haus3") else .15 if homeb.has("haus2") else 0.0)); var k := me.hp / maxf(1, me.mhp); me.mhp = h; me.hp = h * k; me.S = S
+	Rise.stats(sv, S)
+	var h = 100.0 * S.get("hpk", 1.0) * (1 + .09 * (sv.lvl - 1)) * (1 + s.hp / 100 + (.2 if has.call("herz", 2) else 0.0) + (.2 if tal("wurzel", 0) else 0.0) + (.3 if homeb.has("haus3") else .15 if homeb.has("haus2") else 0.0)); var k := me.hp / maxf(1, me.mhp); me.mhp = h; me.hp = h * k; me.S = S
 # pickups fly to the player
 func pick(k: String, p: Vector3, n: int) -> void:
 	if picks.size() > 70: gain(k, n) if k != "herz" else me.heal(me.mhp * .1); return
 	var m: Node3D = Lib.model("common", "heart" if k == "herz" else "coin" if k == "staub" else "orb"); if k.begins_with("e"): Lib.param(m, "tint", D.bio(int(k.substr(1)), "acc"))
+	if k in ["kern", "stern"]: Lib.param(m, "tint", Color("#ffd76a") if k == "kern" else Color("#b8a0ff"))
 	add_child(m); m.position = p + Vector3(0, .7, 0); m.scale = Vector3.ONE * (.75 if k != "herz" else 1.0); picks.append({"n": m, "k": k, "c": n, "v": Vector3(randf_range(-3, 3), randf_range(4, 7), randf_range(-3, 3)), "t": 0.0})
 func pick_item(it: Dictionary, p: Vector3) -> void:
 	var m: Node3D = Lib.model("w_" + it.type, "%s_%s" % [it.type, it.th]) if it.has("type") else Lib.model("common", "gift"); add_child(m); m.position = p + Vector3(0, .8, 0); m.scale = Vector3.ONE * .8; Lib.param(m, "aura", Color(Color(D.RARC[it.r]), .8)); picks.append({"n": m, "k": "item", "it": it, "v": Vector3(randf_range(-2.5, 2.5), 7, randf_range(-2.5, 2.5)), "t": 0.0}); if it.r >= 2: sfx("rare", p); fx.beam(p, p + Vector3(0, 14, 0), Color(D.RARC[it.r]), .5, 1.6)
@@ -458,11 +463,12 @@ func save() -> void:
 func load_save() -> void:
 	if OS.get_cmdline_user_args().size() or not FileAccess.file_exists(SAVE): return
 	var j = JSON.parse_string(FileAccess.get_file_as_string(SAVE)); if not j is Dictionary: return
+	if not j.has("hero"): sv.hero = ""; sv.look.eyes = 0; sv.look.body = 0
 	for k in j:
 		if k == "opt" or k == "look": sv[k].merge(j[k], true)
 		else: sv[k] = j[k]
-	for k in ["w", "lvl", "pts", "band"]: sv[k] = int(sv[k])
+	for k in ["w", "lvl", "pts", "band", "asc"]: sv[k] = int(sv[k])
 	sv.eq = sv.eq.map(func(x): return int(x)); for L in [sv.weapons, sv.relics]: for it in L: it.r = int(it.r); it.lv = int(it.lv); if it.has("slot"): it.slot = int(it.slot)
-	for k in ["mats", "kills", "lit"]: for q in sv[k]: sv[k][q] = int(sv[k][q])
+	for k in ["mats", "kills", "lit", "sl", "star"]: for q in sv[k]: sv[k][q] = int(sv[k][q])
 	for k in sv.tal: sv.tal[k] = sv.tal[k].map(func(x): return int(x))
 	for k in ["skill", "ult"]: for q in sv[k]: sv[k][q] = int(sv[k][q])

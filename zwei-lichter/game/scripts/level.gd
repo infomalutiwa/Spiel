@@ -144,7 +144,9 @@ func done(e: Dictionary) -> void:                       # both clients
 	g.gain_xp(60.0 * (1 + .25 * e.lv) * (2.0 if bossy else 1.0)); g.me.heal(g.me.mhp); g.pots = g.max_pots(); for i in 14: g.pick("staub", c + Vector3(0, 2, 0), 4 + int(e.lv * 1.2)); g.pick("e%d" % s.biome, c + Vector3(0, 2, 0), 1) if i % 4 == 0 else null
 	for i in 2 + int(bossy) + mini(2, e.tier / 2): g.fx.later(.6 + i * .3, func(): g.pick_item(g.roll(e.lv + 1, .5 + .1 * e.tier, D.TH[s.biome]), c + Vector3(0, 2, 0)))
 	g.ui.big("Insel erleuchtet" if first else "Nebelflut %d geschafft" % e.tier, "%d von 50 Inseln leuchten" % lit.size() if first else "Stufe %d ist jetzt offen" % (e.tier + 1)); g.me.hero.play("cheer", 1, .15, true); g.me.ct = 1.6; g.me.hero.face(1, 3)
-	if bossy: for k in ["0", "1"]: _unlock("outfits", D.TH[s.biome] + k, "Neue Outfits")
+	for i in (3 if bossy else 1) if first else int(bossy): g.pick("stern", c + Vector3(0, 2, 0), 1)
+	g.pick("kern", c + Vector3(0, 2, 0), (4 if bossy else 1) + e.tier / 2)
+	if bossy: for k in ["0", "1"]: _unlock("outfits", D.TH[s.biome] + k, "Neue Helden und Outfits")
 	if bossy: _unlock("boats", D.TH[s.biome], "Neues Boot: " + D.BIOME[s.biome].n)
 	if s.biome == 9 and bossy and first: g.fx.later(4.0, func(): g.ui.big("Der Nebel lichtet sich", "Ihr zwei habt den Himmel gerettet. Die Nebelflut wartet noch auf euch."))
 	g.save()

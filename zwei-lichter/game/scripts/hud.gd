@@ -64,7 +64,7 @@ func _draw() -> void:
 	if me.st == "down": box(Rect2(s.x / 2 - 130, s.y * .62, 260, 14), Color(INK, .7), 7); box(Rect2(s.x / 2 - 128, s.y * .62 + 2, maxf(10, 256 * me.rev), 10), GOLD, 6)
 	if me.st == "boat": txt(Vector2(s.x / 2, s.y - 26), "" if tch else "W Schub · A D lenken · Leertaste hoch · C runter · Umschalt schneller · E anlegen", 16, Color(1, 1, 1, .85), 1)
 	if homeb() and not tch: txt(Vector2(s.x / 2, s.y - 150), "E bauen · Q drehen · R abreißen · B fertig", 16, Color.WHITE, 1)
-static func matn(k: String) -> String: return {"holz": "Holz", "stein": "Stein", "staub": "Lichtstaub"}.get(k, D.BIOME[int(k.substr(1))].mat if k.begins_with("e") else k)
+static func matn(k: String) -> String: return {"holz": "Holz", "stein": "Stein", "staub": "Lichtstaub", "kern": "Lichtkern", "stern": "Sternensplitter"}.get(k, D.BIOME[int(k.substr(1))].mat if k.begins_with("e") else k)
 const KEY := {"skill": "Q", "ult": "R", "band": "F", "dash": "Shift", "potion": "X", "bag": "Tab", "map": "M", "build": "B"}
 func _button(k: String, p: Vector2, r: float, tch: bool) -> void:
 	var g := G(); var me := g.me; var small := k in ["bag", "map", "build"]; draw_circle(p, r, Color(INK, .55 if not small else .5)); var c := Color.WHITE; var K := k

@@ -2,7 +2,7 @@ class_name UI extends Control
 # menus, messages, touch
 const INK := Hud.INK; const CREAM := Hud.CREAM; const GOLD := Hud.GOLD
 var hud = Hud.new(); var touch := false; var scr := ""; var pan: Control; var toasts := VBoxContainer.new(); var big_: Control; var fB: Font; var fN: Font; var tj := -1; var tl := -1; var tbtn := {}; var title: Control; var sel_ := {"k": "w", "i": 0, "sl": -1, "b": 0, "m": 0}
-var tw_: Texture2D = load("res://assets/tex/weapons.webp"); var tc_: Texture2D = load("res://assets/tex/creatures.webp"); var tb_: Texture2D = load("res://assets/tex/buildings.webp"); var bb: Control; var pv: SubViewport; var pvh: Hero; var status: Label; var codef: LineEdit; var tab := "gear"; var note := ""
+var tw_: Texture2D = load("res://assets/tex/weapons.webp"); var tc_: Texture2D = load("res://assets/tex/creatures.webp"); var tb_: Texture2D = load("res://assets/tex/buildings.webp"); var bb: Control; var pv: SubViewport; var pvh: Hero; var status: Label; var codef: LineEdit; var tab := "hero"; var th_: Texture2D = load("res://assets/tex/heroes.webp"); var hsel := ""; var pvz := false; var note := ""
 func G() -> Game: return Game.I
 func setup() -> void:
 	fB = load("res://assets/font/fredoka.woff2"); fN = load("res://assets/font/nunito.woff2"); set_anchors_and_offsets_preset(PRESET_FULL_RECT); mouse_filter = MOUSE_FILTER_IGNORE; theme = _theme(); add_child(hud); hud.position = Vector2.ZERO
@@ -98,7 +98,7 @@ func region(a: String, b: String) -> void: if not is_instance_valid(big_): big(a
 func ult_banner(n: String, a: String, c: Color) -> void:
 	var p := Control.new(); p.set_anchors_and_offsets_preset(PRESET_FULL_RECT); p.mouse_filter = MOUSE_FILTER_IGNORE; add_child(p); var y := size.y * .66; p.draw.connect(func(): p.draw_colored_polygon(PackedVector2Array([Vector2(0, y), Vector2(size.x, y - 60), Vector2(size.x, y + 30), Vector2(0, y + 90)]), Color(c.darkened(.45), .72)); p.draw_string(fB, Vector2(70, y + 58), a, 0, -1, 54, Color.WHITE); p.draw_string(fN, Vector2(74, y + 14), n, 0, -1, 19, c.lerp(Color.WHITE, .4)))
 	p.position.x = -size.x; var t := p.create_tween(); t.set_ignore_time_scale(); t.tween_property(p, "position:x", 0.0, .16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC); t.tween_interval(.75); t.tween_property(p, "position:x", size.x, .22).set_ease(Tween.EASE_IN); t.tween_callback(p.queue_free)
-func levelup() -> void: toast("Stufe %d! Ein Talentpunkt wartet" % G().sv.lvl, null, GOLD)
+func levelup() -> void: toast("Stufe %d! Ein Talentpunkt wartet" % G().sv.lvl, null, GOLD); if int(G().sv.asc) < 6 and G().sv.lvl == Rise.STAGE[G().sv.asc][0]: toast("Aufstieg „%s“ ist jetzt möglich" % Rise.STAGE[G().sv.asc][2], null, GOLD)
 func gain(m: String, n: int) -> void:
 	for g in hud.gains: if g[0] == m: g[1] += n; g[2] = 2.6; return
 	hud.gains.append([m, n, 2.6])
@@ -144,22 +144,24 @@ func refresh() -> void:
 	pv = null; pan = Control.new(); pan.set_anchors_and_offsets_preset(PRESET_FULL_RECT); add_child(pan); var bg := ColorRect.new(); bg.color = Color(INK, .42); bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT); pan.add_child(bg)
 	if scr == "emote": bg.color.a = .15; _emotes(); return
 	var p := PanelContainer.new(); p.add_theme_stylebox_override("panel", sb(CREAM, 24, 20)); p.set_anchors_and_offsets_preset(PRESET_FULL_RECT); var mx := maxf(24, (size.x - 1120) / 2); var my := maxf(18, (size.y - 660) / 2); p.offset_left = mx; p.offset_right = -mx; p.offset_top = my; p.offset_bottom = -my; pan.add_child(p)
-	var body: Control; var head = {"char": {"gear": "Ausrüstung", "skill": "Fähigkeiten", "tal": "Talente", "look": "Aussehen", "pet": "Begleiter", "opt": "Optionen"}.get(tab, ""), "map": "Karte", "forge": "Schmiede"}[scr]
+	var body: Control; var head = {"char": {"hero": "Helden", "rise": "Aufstieg", "gear": "Ausrüstung", "skill": "Fähigkeiten", "tal": "Talente", "look": "Aussehen", "pet": "Begleiter", "opt": "Optionen"}.get(tab, ""), "map": "Karte", "forge": "Schmiede"}[scr]
 	match scr:
-		"char": body = {"gear": _gear, "skill": _skills, "tal": _talents, "look": _look, "pet": _pets, "opt": _opts}[tab].call()
+		"char": body = {"hero": _heroes, "rise": _rise, "gear": _gear, "skill": _skills, "tal": _talents, "look": _look, "pet": _pets, "opt": _opts}[tab].call()
 		"map": body = _map()
 		"forge": body = _forge()
 	var top := row([ex(lab(head, 30, INK, true))]); if scr == "char" and tab in ["gear"] or scr == "forge": top.add_child(lab("%d Lichtstaub" % G().sv.mats.staub, 18, Color("#a8772a"), true))
 	top.add_child(but("Schließen", close)); body.size_flags_vertical = SIZE_EXPAND_FILL; body.size_flags_horizontal = SIZE_EXPAND_FILL; var main: BoxContainer = col([top, body], 12); main.size_flags_horizontal = SIZE_EXPAND_FILL
 	if scr == "char":
 		var nav := col([], 6); nav.custom_minimum_size.x = 150
-		for q in [["gear", "Ausrüstung"], ["skill", "Fähigkeiten"], ["tal", "Talente"], ["look", "Aussehen"], ["pet", "Begleiter"], ["opt", "Optionen"]]: var b := but(q[1] + (" (%d)" % G().sv.pts if q[0] == "tal" and G().sv.pts > 0 else ""), func(): tab = q[0]; refresh(), tab == q[0]); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; nav.add_child(b)
+		for q in [["hero", "Helden"], ["rise", "Aufstieg"], ["gear", "Ausrüstung"], ["skill", "Fähigkeiten"], ["tal", "Talente"], ["look", "Aussehen"], ["pet", "Begleiter"], ["opt", "Optionen"]]: var b := but(q[1] + (" (%d)" % G().sv.pts if q[0] == "tal" and G().sv.pts > 0 else " (!)" if q[0] == "rise" and Rise.ready(G().sv, G().homeb.pay_ok) else ""), func(): tab = q[0]; refresh(), tab == q[0]); b.alignment = HORIZONTAL_ALIGNMENT_LEFT; nav.add_child(b)
 		main = row([nav, main], 20); main.get_child(1).size_flags_horizontal = SIZE_EXPAND_FILL
 	p.add_child(main); if keep: await get_tree().process_frame; if is_instance_valid(pan): var s := pan.find_children("*", "ScrollContainer", true, false); if s.size(): s[-1].scroll_vertical = keep
 func preview(w: float) -> Control:
-	var c := SubViewportContainer.new(); c.stretch = true; c.custom_minimum_size = Vector2(w, 0); c.size_flags_vertical = SIZE_EXPAND_FILL; pv = SubViewport.new(); pv.own_world_3d = true; pv.transparent_bg = true; pv.msaa_3d = Viewport.MSAA_4X; c.add_child(pv); var cam := Camera3D.new(); cam.position = Vector3(0, 1.0, 4.3); cam.fov = 28; cam.rotation.x = -.03; pv.add_child(cam); var l := DirectionalLight3D.new(); l.rotation = Vector3(-.6, -.5, 0); pv.add_child(l); pvh = Hero.new(); pv.add_child(pvh); pvh.rotation.y = .35; pvh.ready.connect(_pvup)
+	var c := SubViewportContainer.new(); c.stretch = true; c.custom_minimum_size = Vector2(w, 0); c.size_flags_vertical = SIZE_EXPAND_FILL; pv = SubViewport.new(); pv.own_world_3d = true; pv.transparent_bg = true; pv.msaa_3d = Viewport.MSAA_4X; c.add_child(pv); var cam := Camera3D.new(); cam.position = Vector3(0, 1.0, 4.3) if not pvz else Vector3(0, 1.50, 1.75); cam.fov = 28; cam.rotation.x = -.03; pv.add_child(cam); var l := DirectionalLight3D.new(); l.rotation = Vector3(-.6, -.5, 0); l.light_energy = 1.35; l.light_color = Color(1, .97, .92); pv.add_child(l); pvh = Hero.new(); pv.add_child(pvh); pvh.rotation.y = .35; pvh.ready.connect(_pvup)
 	c.gui_input.connect(func(e): if e is InputEventMouseMotion and e.button_mask: pvh.rotation.y += e.relative.x * .01); return c
-func _pvup() -> void: var s: Dictionary = G().sv; pvh.apply(s.look); pvh.set_weapon(s.weapons[s.w].type, s.weapons[s.w].th); G().push_profile()
+func _pvup() -> void:
+	var s: Dictionary = G().sv; if tab == "hero" and hsel != "": var h: Array = Rise.HEROES[hsel]; pvh.apply(h[6].merged({"theme": h[2], "cut": h[3], "asc": s.asc, "glow": D.ELC[h[4]]})); pvh.set_weapon(h[5], h[2]); pvh.face(1, 1.5); return
+	pvh.apply(G().prof().look); pvh.set_weapon(s.weapons[s.w].type, s.weapons[s.w].th); G().push_profile()
 
 func _gear() -> Control:
 	var g := G(); var s: Dictionary = g.sv; var isw: bool = sel_.k == "w"; var L: Array = s.weapons if isw else s.relics; var gr := grid(5); var order := range(L.size()); order.sort_custom(func(a, b): return L[a].lv + L[a].r * 4 > L[b].lv + L[b].r * 4)
@@ -212,17 +214,61 @@ func _talents() -> Control:
 			var have: bool = i in s.tal.get(e, []); var a: Array = D.TALENT[e][i]; var free: bool = s.pts > 0 and not have and (i == 0 or (i - 1) in s.tal.get(e, [])); var b := tile(col([lab(a[0], 14, INK if have or free else Color(INK, .55), true, 108), lab(a[1], 12, Color(INK, .8 if have or free else .5), false, 108)], 0), have, func(): if free: s.pts -= 1; s.tal[e] = s.tal.get(e, []) + [i]; _new(); refresh(), 90, Color("#7ed86a") if free else Color.TRANSPARENT); b.custom_minimum_size = Vector2(124, 96); r.add_child(b)
 		v.add_child(r)
 	v.add_child(lab("Talente wirken nur im Element, das du gerade trägst. Jede Reihe geht von links nach rechts.", 15, Color(INK, .7))); return scroll(v)
-const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a"]; const SC := ["#fff1e8", "#f6dcc6", "#e2b490", "#b98058", "#8a5a40"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a"]
+const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a", "#6a2c34", "#3a4a80", "#5a8a6a", "#4a3a70", "#e2543c", "#7fd8d8"]; const SC := ["#fff1e8", "#f6dcc6", "#e2b490", "#b98058", "#8a5a40", "#6a4432"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a", "#ff4a5a", "#38b8c0"]
+const HN := ["Lang", "Wild", "Zwei Zöpfe", "Pferdeschwanz", "Bob", "Zwei Knoten", "Flechtzopf", "Stacheln", "Lange Wellen", "Seitenpony", "Glatt", "Tiefer Zopf", "Wolfsschnitt", "Korkenzieher", "Locken", "Schulterzopf"]
 func _look() -> Control:
 	var s: Dictionary = G().sv; var v := col([], 8)
 	var sw := func(k: String, L: Array):
-		var r := row([], 6); for c in L: r.add_child(tile(_dot(Color(c)), s.look[k] == c, func(): s.look[k] = c; _pvup(); refresh(), 46))
+		var r := grid(8); for c in L: r.add_child(tile(_dot(Color(c)), s.look.get(k, "") == c, func(): s.look[k] = c; _pvup(); refresh(), 44))
 		return r
-	v.add_child(lab("Frisur", 18, INK, true)); var r := grid(6); for i in 12: r.add_child(but(str(i + 1), func(): s.look.hair = i; refresh(), int(s.look.hair) == i, 54))
-	v.add_child(r); v.add_child(lab("Haarfarbe", 18, INK, true)); v.add_child(sw.call("hc", HC)); v.add_child(lab("Haut", 18, INK, true)); v.add_child(sw.call("sc", SC)); v.add_child(lab("Augen", 18, INK, true)); v.add_child(sw.call("ec", EC)); v.add_child(lab("Outfit (Bosse schalten neue frei)", 18, INK, true)); var o := grid(2)
+	var pick := func(k: String, L: Array, w: float, n: int):
+		var r := grid(n); for i in L.size(): r.add_child(but(L[i], func(): s.look[k] = i; refresh(), int(s.look.get(k, 0)) == i, w))
+		return r
+	v.add_child(lab("Frisur", 18, INK, true)); v.add_child(pick.call("hair", HN, 138, 3)); v.add_child(lab("Haarfarbe", 18, INK, true)); v.add_child(sw.call("hc", HC)); v.add_child(row([ex(lab("Farbe der Haarspitzen", 18, INK, true)), but("Wie das Haar", func(): s.look.erase("hc2"); refresh(), not s.look.has("hc2"))])); v.add_child(sw.call("hc2", HC))
+	v.add_child(lab("Augenform", 18, INK, true)); v.add_child(pick.call("eyes", ["Rund", "Sanft", "Scharf"], 138, 3)); v.add_child(lab("Augenfarbe", 18, INK, true)); v.add_child(sw.call("ec", EC)); v.add_child(lab("Haut", 18, INK, true)); v.add_child(sw.call("sc", SC)); v.add_child(lab("Statur", 18, INK, true)); v.add_child(pick.call("body", ["Schmal", "Breit"], 138, 3))
+	v.add_child(lab("Outfit (Bosse schalten neue frei)", 18, INK, true)); var o := grid(2)
 	for t in D.TH: for c in 2: var ok: bool = (t + str(c)) in s.outfits; var b := but(D.BIOME[D.TH.find(t)].n + (" I" if c == 0 else " II"), func(): s.look.theme = t; s.look.cut = c; refresh(), s.look.theme == t and int(s.look.cut) == c, 205); b.disabled = not ok; o.add_child(b)
 	v.add_child(o); v.add_child(lab("Boot", 18, INK, true)); var bo := grid(2); for t in s.boats: bo.add_child(but(D.BIOME[D.TH.find(t)].n, func(): s.boat = t; G().push_profile(); refresh(), s.boat == t, 205))
-	v.add_child(bo); return row([preview(340), scroll(v)], 20)
+	v.add_child(bo); return row([col([preview(330), but("Ganze Figur" if pvz else "Gesicht näher ansehen", func(): pvz = not pvz; refresh())], 8), ex(scroll(v))], 20)
+func htex(k: String) -> AtlasTexture: return at_(th_, Rise.HEROES.keys().find(k), 5, 200)
+func _heroes() -> Control:
+	var g := G(); var s: Dictionary = g.sv; if hsel == "": hsel = s.hero if s.hero != "" else "liora"
+	var gr := grid(5)
+	for k in Rise.HEROES:
+		var h: Array = Rise.HEROES[k]; var own := Rise.owned(s, k); var p := pic(htex(k), 112); if not own: p.modulate = Color(.30, .32, .48, .8)
+		var b := tile(p, hsel == k, func(): hsel = k; refresh(), 112, Color(D.ELC[h[4]])); b.custom_minimum_size = Vector2(112, 124); var l := _cl(lab(h[0], 15, INK if own else Color(INK, .6), true)); l.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE); l.offset_top = -27; l.offset_bottom = -5; l.add_theme_constant_override("outline_size", 7); l.add_theme_color_override("font_outline_color", Color.WHITE); b.add_child(l); gr.add_child(b)
+	var H: Array = Rise.HEROES[hsel]; var own := Rise.owned(s, hsel); var on: bool = s.hero == hsel
+	var inf := col([row([gl(H[4], 34, Color(D.ELC[H[4]]).darkened(.1)), col([lab(H[0], 26, INK, true), lab(H[1], 15, Color(INK, .75))], 0)], 10), lab(H[8], 16, INK, true, 280), lab("Lieblingswaffe: %s (+10 %% Schaden)" % D.WEAPON[H[5]].n, 15, Color(INK, .8), false, 280)], 4)
+	if own: inf.add_child(but("Spielt gerade" if on else "Mit %s spielen" % H[0], func(): if not on: Rise.wear(s, hsel); _new(); refresh(), not on))
+	else: inf.add_child(lab("Besiege den Boss von %s, dann kommt %s mit." % [D.BIOME[D.TH.find(H[2])].n, H[0]], 15, Color("#a8472a"), true, 280))
+	return row([col([preview(290), inf], 8), ex(scroll(col([gr, lab("Aussehen und Element kannst du danach frei ändern.", 15, Color(INK, .7))], 10)))], 20)
+func _rise() -> Control:
+	var g := G(); var s: Dictionary = g.sv; var v := col([], 8); var a := int(s.asc); var ec := Color(D.ELC[s.el]).darkened(.1); var vc := func(b: Button) -> Button: b.size_flags_vertical = SIZE_SHRINK_CENTER; return b
+	var stg := Control.new(); stg.custom_minimum_size = Vector2(300, 34); stg.draw.connect(func(): for i in 6: var c := Vector2(18 + i * 42, 17); var q := PackedVector2Array([c + Vector2(0, -15), c + Vector2(11, 0), c + Vector2(0, 15), c + Vector2(-11, 0)]); stg.draw_colored_polygon(q, GOLD if i < a else Color(INK, .14)); if i < a: stg.draw_colored_polygon(PackedVector2Array([q[0], q[1], c]), Color(1, 1, 1, .5)))
+	v.add_child(stg)
+	if a < 6:
+		var n: Array = Rise.STAGE[a]; var ok := Rise.ready(s, g.homeb.pay_ok); var b := but("Aufsteigen", func(): _ascend(), ok, 150); b.disabled = not ok
+		v.add_child(row([vc.call(b), col([lab("%d. Aufstieg: %s" % [a + 1, n[2]], 19, INK, true), lab(n[3] + ". +6 % Schaden, +6 % Leben, Fähigkeiten bis Stufe " + str(mini(10, 5 + a)), 15, Color(INK, .85), false, 430), lab(("Ab Stufe %d  ·  " % n[0] if s.lvl < n[0] else "") + cost(n[1]), 14, Color(INK, .7), false, 430)], 0)], 12))
+	else: v.add_child(lab("Du hast alle sechs Aufstiege geschafft.", 18, INK, true))
+	v.add_child(lab("Fähigkeiten stärken", 18, INK, true))
+	for k in ["skill", "ult", "band"]:
+		var n := Rise.base(s, k); var c := Rise.price(n) if n < Rise.MAXL else {}; var ok: bool = n < Rise.cap(s) and g.homeb.pay_ok(c); var b := but("Verbessern", func(): g.homeb.pay(c); s.sl[Rise.skey(s.el, k)] = n + 1; _new(); g.sfx("level"); refresh(), ok, 150); b.disabled = not ok
+		v.add_child(row([vc.call(b), gl({"skill": s.el, "ult": "ult", "band": "band"}[k], 38, ec if k != "band" else GOLD), col([lab("%s · Stufe %d" % [g.me.adef(k).n, Rise.level(s, k)], 17, INK, true), lab("Höchste Stufe erreicht" if n >= Rise.MAXL else "Nächster Aufstieg nötig" if n >= Rise.cap(s) else "+8 % Schaden  ·  " + cost(c), 14, Color(INK, .7), false, 390)], 0)], 12))
+	var C: Array = Rise.CONST[s.el]; var st := Rise.stars(s); var P: Array = C[1]; var sky := Control.new(); sky.custom_minimum_size = Vector2(216, 262)
+	sky.draw.connect(func():
+		sky.draw_style_box(sb(Color("#232a4a"), 16), Rect2(Vector2.ZERO, sky.size)); var at := func(i: int) -> Vector2: return Vector2(20 + P[i][0] * (sky.size.x - 40), 18 + P[i][1] * (sky.size.y - 36))
+		for i in 34: sky.draw_circle(Vector2(fmod(i * 73.7, sky.size.x - 16) + 8, fmod(i * 41.3 + i * i * 3.1, sky.size.y - 16) + 8), .6 + fmod(i * .37, 1.0), Color(1, 1, 1, .28))
+		for l in C[2]: sky.draw_line(at.call(l[0]), at.call(l[1]), Color(ec.lightened(.4), .95 if maxi(l[0], l[1]) < st else .25), 2.0, true)
+		for i in 6: var q: Vector2 = at.call(i); if i < st: sky.draw_circle(q, 13, Color(ec, .35)); Hud.glyph(sky, "ult", q, 11.0 if i < st else 7.0, Color("#fff4d0") if i < st else Color(1, 1, 1, .4)))
+	var L := col([], 3); for i in 6: L.add_child(lab("%d  %s" % [i + 1, C[3][i][0]], 15, INK if i < st else Color(INK, .6), true)); L.add_child(lab(C[3][i][1], 13, Color(INK, .8 if i < st else .55), false, 260))
+	v.add_child(lab("Sternbild: " + C[0], 18, INK, true)); v.add_child(row([sky, L], 14))
+	if st < 6: var pr := {"stern": Rise.STARP[st]}; var ok: bool = g.homeb.pay_ok(pr); var b := but("Stern entzünden", func(): g.homeb.pay(pr); s.star[s.el] = st + 1; _new(); g.sfx("light"); refresh(), ok, 150); b.disabled = not ok; v.add_child(row([b, lab(cost(pr), 14, Color(INK, .7))], 12))
+	v.add_child(lab("Lichtkerne lassen Bosse und Elitegegner fallen. Sternensplitter bekommt ihr für erleuchtete Inseln und Bosse. Jedes Element hat sein eigenes Sternbild und eigene Stufen.", 14, Color(INK, .7), false, 520))
+	var gz: bool = s.opt.get("glanz", true); return row([col([preview(270), but("Lichtschwingen: " + ("sichtbar" if gz else "versteckt"), func(): s.opt.glanz = not gz; refresh())], 8), ex(scroll(v))], 20)
+func _ascend() -> void:
+	var g := G(); var s: Dictionary = g.sv; if not Rise.ready(s, g.homeb.pay_ok): return
+	var n: Array = Rise.STAGE[s.asc]
+	g.homeb.pay(n[1]); s.asc += 1; _new(); g.me.hp = g.me.mhp; close(); g.save(); g.event({"t": "rise", "pid": g.me.pid, "a": s.asc}); big(n[2], "%d. Aufstieg. %s" % [s.asc, n[3]], GOLD)
 func _dot(c: Color) -> Control: var n := Control.new(); n.mouse_filter = MOUSE_FILTER_IGNORE; n.draw.connect(func(): n.draw_circle(n.size / 2, minf(n.size.x, n.size.y) * .42, c); n.draw_arc(n.size / 2, minf(n.size.x, n.size.y) * .42, 0, TAU, 24, Color(INK, .2), 1, true)); return n
 func _pets() -> Control:
 	var s: Dictionary = G().sv; var v := col([lab("Dein Begleiter", 18, INK, true)], 8); var r := grid(6); r.add_child(tile(lab("Keiner", 14, INK), s.pet == "", func(): s.pet = ""; G().set_pet(""); refresh(), 104))

@@ -112,7 +112,7 @@ void fragment() {
 	if (tile > 0.0 && kind != 7.0 && kind != 8.0) {
 		vec3 t = texture(pats, vec3(UV2, tile - 1.0)).rgb; c *= mix(vec3(.30, .26, .40), vec3(1.0), smoothstep(0.0, 1.0, t.g)); c = mix(c, acc.rgb * mix(.6, 1.0, t.g), t.b * (1.0 - t.r)); c = mix(c, met.rgb * mix(.5, 1.0, t.g), t.r); metal = max(metal, t.r);
 	}
-	vec3 sh = zl_shadow.rgb * (.74 + .32 * hemi);
+	vec3 sh = mix(zl_shadow.rgb, vec3(dot(zl_shadow.rgb, vec3(.3333))), .25) * (.96 + .36 * hemi);
 	if (kind == 4.0 || kind == 8.0) sh = mix(sh, vec3(.90, .60, .58) * (.55 + .65 * dot(zl_shadow.rgb, vec3(.3333))), .62);
 	if (kind == 2.0) {
 		ALBEDO = vec3(0.0); EMISSION = c * (.95 + UV.y * .75) * (.9 + .15 * sin(TIME * 2.6 + opos.y * 5.0)) * glow;

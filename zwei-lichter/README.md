@@ -9,7 +9,10 @@ Ein Koop-Abenteuer für zwei im Browser, gebaut mit Godot 4.6. Alle 3D-Modelle, 
 - 10 Waffenarten in je 10 Ausführungen mit Seltenheit, Stufen und Eigenschaften
 - 4 Elemente, 12 Fähigkeiten, 8 Ultis, 24 Talente, 4 Kräfte für das Lichtband zwischen euch
 - 8 Aufgabentypen auf den Inseln, danach die „Nebelflut“ mit steigender Schwierigkeit
-- Bauen, Schmieden, Relikte, Begleiter, 12 Frisuren, 20 Outfits
+- 20 benannte Heldinnen und Helden mit eigenem Element, eigener Lieblingswaffe und eigener Stärke; Bosse schalten neue frei
+- Aufstiegssystem: 6 Aufstiege mit sichtbaren Lichtsplittern, Lichtreif und Schwingen, Fähigkeiten bis Stufe 10, ein Sternbild mit 6 Sternen je Element
+- Figuren mit gemalten Augen, 8 Gesichtsausdrücken, 16 Frisuren, 20 bestickten Outfits, 3 Augenformen und 2 Staturen
+- Bauen, Schmieden, Relikte, Begleiter
 
 ## Steuerung
 
@@ -37,4 +40,6 @@ Der Server liefert das Spiel aus und verbindet zwei Spieler über einen Code mit
 
 - `blender/` erzeugt Modelle und Ton (`run.sh`, `audio.py`)
 - `game/scripts/` ist das Spiel, `game/shaders/` der Look
-- `game/scripts/sim.gd` spielt automatisch: `godot --headless --path game --fixed-fps 24 -- sim=levels from=1 to=6` (auch `sim=attacks`, `casts`, `weapons`, `coop`)
+- `game/scripts/sim.gd` spielt automatisch: `godot --headless --path game --fixed-fps 24 -- sim=levels from=1 to=6` (auch `sim=attacks`, `casts`, `weapons`, `rise`, `coop`)
+- Figuren: `blender/figure.py` (Körper), `hairs.py`, `tailor.py` + `outfits.py` (Kleidung), `paint.mjs` (Gesicht und Muster); Helden und Aufstieg stehen in `game/scripts/rise.gd`
+- `game/test/heroicons.gd` rendert die Heldenporträts neu

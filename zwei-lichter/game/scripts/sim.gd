@@ -8,6 +8,7 @@ func _ready() -> void:
 		"attacks": await attacks()
 		"casts": await casts()
 		"weapons": await weapons()
+		"rise": await rise()
 		"levels": await levels()
 		"coop": await coop()
 	print("SIM done"); get_tree().quit()
@@ -15,6 +16,18 @@ func arena(id := 1) -> Island:
 	var s := g.world.islands[id]; if s.level >= 0: g.lvl.lit[str(s.level)] = 1
 	g.me.position = s.position + Vector3(2, s.h(2, 2) + .2, 2); g.me.safe = g.me.position; while not s.built or g.world._busy: await w(.1)
 	return s
+func rise() -> void:                                    # growth: every hero, all stages, all stars, every tab
+	await arena(1); var s: Dictionary = g.sv; var ok := 0; g.ui.begin()
+	for k in Rise.HEROES: Rise.wear(s, k); g.push_profile(); ok += int(g.me.S.dmg > 0 and g.me.hero.parts.has("outfit") and g.me.hero.parts.has("hair")); await w(.05)
+	print("SIM heroes ok ", ok); Rise.wear(s, "kaya"); s.asc = 0; s.lvl = 40; g.push_profile(); print("SIM base dmg %.1f hp %d" % [g.me.S.dmg, g.me.mhp])
+	s.mats = {"staub": 0, "kern": 0}; print("SIM blocked ", not Rise.ready(s, g.homeb.pay_ok)); for k in ["staub", "kern", "stern"] + range(10).map(func(i): return "e%d" % i): s.mats[k] = 99999
+	for i in 8: g.ui._ascend(); await w(.1)
+	print("SIM asc ", s.asc, " kern used ", 99999 - s.mats.kern, " dmg %.1f hp %d" % [g.me.S.dmg, g.me.mhp])
+	for el in D.EL:
+		s.el = el; s.star[el] = 6; for k in ["skill", "ult", "band"]: s.sl[Rise.skey(el, k)] = 10
+		g.push_profile(); g.me.st = "free"; g.me.hp = g.me.mhp * .5; g.me.shield = 0; var h0 := g.me.hp; g.me.cast("skill"); await w(1.2); var r := [g.me.shield > 0, g.me.hp > h0]; g.me.st = "free"; g.me.ult = 100; g.me.cast("ult"); await w(1.5); g.me.st = "free"; g.me.inv = 0; g.me.shield = 0; g.me.hurt(1e6, g.me.position, 0, true); print("SIM %s dmg %.1f skill x%.2f lvl %d shield/heal %s drache %s after death %s" % [el, g.me.S.dmg, g.me.adef("skill").m, Rise.level(s, "skill"), r, "drache" in g.me.buff, g.me.st]); g.me.revive(1.0)
+	for k in ["hero", "rise", "gear", "skill", "tal", "look", "pet", "opt"]: g.ui.tab = k; g.ui.open("char"); await w(.1)
+	for k in Rise.HEROES: g.ui.tab = "hero"; g.ui.hsel = k; g.ui.refresh(); await w(.05)
 func attacks() -> void:
 	var s: Island = await arena(5); var L := D.EN.keys(); g.sv.lvl = 30; g.calc()
 	for sp in L.slice(int(g.test.get("from", "0")), int(g.test.get("to", "99"))):

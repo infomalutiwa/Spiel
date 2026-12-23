@@ -2,7 +2,7 @@ class_name Player extends Node3D
 # a hero in the world. local = steered here; the partner's hero is interpolated and replays events
 var pid := 0; var local := false; var hero := Hero.new(); var pname := "Licht"; var el := "glut"
 var st := "free"; var stt := 0.0; var vel := Vector3.ZERO; var vy := 0.0; var yaw := 0.0; var air := false; var jumps := 0; var gliding := false; var stam := 100.0
-var hp := 100.0; var mhp := 100.0; var shield := 0.0; var inv := 0.0; var slow := 0.0; var root_ := 0.0; var ult := 0.0; var cd := {"skill": 0.0, "band": 0.0, "dash": 0.0, "pot": 0.0}; var cdm := {"skill": 1.0, "band": 1.0}; var charges := 2
+var phx := 0; var hp := 100.0; var mhp := 100.0; var shield := 0.0; var inv := 0.0; var slow := 0.0; var root_ := 0.0; var ult := 0.0; var cd := {"skill": 0.0, "band": 0.0, "dash": 0.0, "pot": 0.0}; var cdm := {"skill": 1.0, "band": 1.0}; var charges := 2
 var combo := 0; var ct := 0.0; var queued := false; var held := 0.0; var fight := 0.0; var safe := Vector3.ZERO; var buff := {}; var rev := 0.0; var S := {}   # stats
 var np := Vector3.ZERO; var nyaw := 0.0; var nanim := "idle"; var boat: Node3D; var bs := {"v": 0.0, "roll": 0.0}; var boat_t := "bluete"; var ride: Player; var emote := ""; var pushv := Vector3.ZERO; var fails := 0; var stepT := 0.0; var wtype := "schwert"; var trail_t := 0.0; var tagl: Label3D; var ghost_i := 0
 
@@ -153,7 +153,8 @@ func shoot(p: Vector3, v: Vector3, mult: float, real: bool, kind: String, t: Ene
 
 # ---------------------------------------------------------------- abilities
 func adef(kind: String) -> Dictionary:
-	var s: Dictionary = Game.I.sv; return D.SKILL[el][s.skill.get(el, 0)] if kind == "skill" else D.ULTI[el][s.ult.get(el, 0)] if kind == "ult" else D.BAND[s.band]
+	var s: Dictionary = Game.I.sv; if kind == "band": return D.BAND[s.band]
+	var A: Dictionary = (D.SKILL[el][s.skill.get(el, 0)] if kind == "skill" else D.ULTI[el][s.ult.get(el, 0)]).duplicate(); A.m = A.get("m", 1.0) * Rise.power(s, kind); return A
 func cast(kind: String) -> void:
 	var G := Game.I; var A := adef(kind); var p := G.partner_or_spirit()
 	if kind == "band" and (not p or p.global_position.distance_to(position) > 30): G.ui.toast("Dein Licht ist zu weit weg"); return
@@ -161,6 +162,10 @@ func cast(kind: String) -> void:
 	var g: Vector3 = t.position if t else position + fwd() * 7; fight = 6.0; inv = maxf(inv, .4 if kind != "ult" else 2.0)
 	if kind == "ult": ult = 0; G.used_ult()
 	else: cd[kind] = A.cd * (1 - S.get("cd", 0.0)); cdm[kind] = cd[kind]
+	if S.get("six", false):
+		if el == "sturm" and kind == "ult": buff["drache"] = 10.0
+		if el == "frost" and kind == "skill": shield = maxf(shield, mhp * .22)
+		if el == "wurzel" and kind == "skill": heal(mhp * .14)
 	if S.get("set_fels", 0) >= 4: shield = maxf(shield, mhp * .12)
 	var e := {"t": "cast", "pid": pid, "k": kind, "p": position, "y": yaw, "g": g, "s": randi() % 9999, "el": el, "A": A, "o": p.global_position if p else position}
 	G.event(e); if kind == "skill" and S.get("set_stern", 0) >= 4 and randf() < .2: G.fx.later(.5, func(): G.event(e))
@@ -235,6 +240,7 @@ func hurt(dm: float, from: Vector3, kb := 4.0, raw := false) -> void:
 		if S.get("set_dorn", 0) >= 4 and randf() < .4: G.fx.ball(position, 4, Color("#9ae06a")); for e in G.foes(position, 4): G.hit(e, .8, "wurzel")
 	hp -= dm; inv = .5; G.hud_hurt(); G.fx.number(c(), str(int(dm)), Color("#ff7a7a"), .9); G.fx.quake(.25); G.sfx("hurt", position); hero.fx("flash", Color(1, .4, .4, .6)); G.fx.later(.09, func(): hero.fx("flash", Color(1, 1, 1, 0))); fight = 5
 	if kb > 0: var v := position - from; v.y = 0; pushv = v.normalized() * kb
+	if hp <= 0 and el == "glut" and S.get("six", false) and Time.get_ticks_msec() > phx: phx = Time.get_ticks_msec() + 90000; revive(.5); G.fx.ball(c(), 4, Color("#ff9a4a"), .8); G.ui.toast("Wiedergeburt!"); return
 	if hp <= 0: hp = 0; st = "down"; stt = 0; rev = 0; vel = Vector3.ZERO; hero.play("down", 1, .15, true); G.sfx("down", position); G.ui.toast("Du bist am Boden – " + ("dein Partner kann dich aufheben" if G.coop() else "Lumi hilft dir")); G.send_state(true); return
 	if dm > mhp * .12 and st != "dash" and "phoenix" not in buff: st = "hurt"; stt = .28; ct = .28; hero.play("hurt", 1.2, .04, true); hero.face(2, .5)
 func heal(v: float) -> void:

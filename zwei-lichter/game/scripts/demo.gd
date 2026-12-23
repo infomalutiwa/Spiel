@@ -5,13 +5,14 @@ func _ready() -> void:
 	if k == "none": return
 	var g := Game.I; k = g.test.demo; g.sv.name = "Mila"; g.sv.opt.vol = 0.0; g.sv.opt.mus = 0.0
 	if k == "title": return
-	g.sv.lvl = int(g.test.get("lvl", "8")); g.sv.weapons[0] = {"type": g.test.get("w", "schwert"), "th": g.test.get("th", "bluete"), "r": 2, "lv": int(g.test.get("lv", "6")), "pk": [["crit", 8], ["blade", 60]]}; g.sv.el = g.test.get("el", "glut"); g.sv.look.merge({"theme": g.test.get("fit", "bluete"), "hair": int(g.test.get("hair", "2"))}, true)
+	if g.test.has("hero"): Rise.wear(g.sv, g.test.hero)
+	g.sv.asc = int(g.test.get("asc", "0")); g.sv.lvl = int(g.test.get("lvl", "8")); g.sv.weapons[0] = {"type": g.test.get("w", "schwert"), "th": g.test.get("th", "bluete"), "r": 2, "lv": int(g.test.get("lv", "6")), "pk": [["crit", 8], ["blade", 60]]}; if not g.test.has("hero"): g.sv.el = g.test.get("el", "glut"); g.sv.look.merge({"theme": g.test.get("fit", "bluete"), "hair": int(g.test.get("hair", "2"))}, true)
 	g.ui.begin(); Input.mouse_mode = Input.MOUSE_MODE_VISIBLE; g.me.hp = g.me.mhp; g.world.tday = float(g.test.get("day", ".4"))
 	if k == "home": return
-	if k in ["char", "map", "forge", "look", "skill", "tal", "pet", "opt"]:
+	if k in ["hero", "rise", "char", "map", "forge", "look", "skill", "tal", "pet", "opt"]:
 		for i in 22: g.give(g.roll(randi() % 12, .8))
-		g.sv.mats = {"holz": 90, "stein": 80, "staub": 2400, "e0": 20, "e1": 9, "e3": 5}; g.sv.pts = 3; g.sv.kills = {"nebling": 12, "wolf": 3, "yeti": 2}; g.sv.pets = ["nebling:bluete", "wolf:frost"]
-		if k in ["skill", "tal", "pet", "opt"]: g.ui.tab = k; g.ui.open("char")
+		g.sv.mats = {"holz": 90, "stein": 80, "staub": 2400, "e0": 20, "e1": 9, "e3": 5, "e2": 14, "kern": 9, "stern": 7, "e4": 15}; g.sv.asc = int(g.test.get("asc", "1")); g.sv.sl = {"glut_skill": 4, "band": 2}; g.sv.star = {"glut": 3}; g.sv.lvl = maxi(g.sv.lvl, 10); g.sv.pts = 3; g.sv.kills = {"nebling": 12, "wolf": 3, "yeti": 2}; g.sv.pets = ["nebling:bluete", "wolf:frost"]
+		if k in ["hero", "rise", "skill", "tal", "pet", "opt"]: g.ui.tab = k; g.ui.open("char")
 		else: g.ui.open(k)
 		return
 	if k == "build": g.sv.mats = {"holz": 900, "stein": 900, "staub": 9000, "e0": 20, "e4": 20, "e3": 20, "e8": 20}; g.homeb.items = [{"k": "schmiede", "x": 12.0, "z": -5.0, "r": -1.0}, {"k": "muehle", "x": -14.0, "z": 6.0, "r": .8}, {"k": "feld", "x": 9.0, "z": 9.0, "r": .2}, {"k": "brunnen", "x": -5.0, "z": 9.0, "r": 0.0}]; g.homeb.drawn = false; g.homeb.sel = "alchemie"; return

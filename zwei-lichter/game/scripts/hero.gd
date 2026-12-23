@@ -30,6 +30,8 @@ var _bn := {}
 var _grip := 0.0
 var _face_t := 0.0
 var cur := ""
+var aur: Node3D
+var _au := ""
 
 func _ready() -> void:
 	if not skel: build()
@@ -43,7 +45,7 @@ func build() -> void:
 		var b := BoneAttachment3D.new(); b.bone_name = a[0]; skel.add_child(b); set(a[1], b)
 	for b in SPR: _sp[b] = [skel.find_bone(b), Vector3.ZERO, Vector3.ZERO]
 	for i in 8: _sk.append([skel.find_bone("sk1" + SK[i]), skel.find_bone("sk2" + SK[i]), Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, i * TAU / 8])
-	for b in ["finL", "finR", "legL", "legR", "chest", "neck", "hips"]: _bn[b] = skel.find_bone(b)
+	for b in ["finL", "finR", "legL", "legR", "chest", "neck", "hips", "head"]: _bn[b] = skel.find_bone(b)
 	apply(look); face(0); play("idle"); _lastp = global_position if is_inside_tree() else Vector3.ZERO
 
 func _mat(m: MeshInstance3D) -> ShaderMaterial:
@@ -61,7 +63,10 @@ func apply(d: Dictionary) -> void:
 	var hc := Color(look.hc); var ec := Color(look.ec); var tp := Color.from_hsv(fposmod(hc.h + (.045 if hc.h < .16 or hc.h > .62 else -.045), 1.0), hc.s * .80, minf(1.0, hc.v * 1.12 + .05)) if not look.has("hc2") else Color(look.hc2)
 	fx("tint", hc); fx("tip", tp); fx("skin", Color(look.sc)); fx("acc", Color(D.FIG[th][0])); fx("met", Color(D.FIG[th][1]))
 	fx("eye1", Color.from_hsv(ec.h, minf(1.0, ec.s * 1.15), ec.v * .74)); fx("eye2", Color.from_hsv(fposmod(ec.h - .06, 1.0), ec.s * .80, 1.0)); fx("eye_shape", int(look.eyes)); fx("blush", .55)
-	_line("skin", Color(look.sc)); _line("tint", hc)
+	_line("skin", Color(look.sc)); _line("tint", hc); var au := "%d%s" % [int(look.get("asc", 0)), look.get("glow", "#ffe08a")]
+	if au != _au:
+		_au = au; if aur: aur.queue_free()
+		aur = Rise.light(int(look.get("asc", 0)), Color(look.get("glow", "#ffe08a")).lerp(Color("#ffdf9a"), .25)); add_child(aur)
 
 func _line(k: String, v: Variant) -> void:
 	for m in mats: if m.next_pass: m.next_pass.set_shader_parameter(k, v)
@@ -91,7 +96,7 @@ func _place() -> void:
 			if bow: w.transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(90), 0, 0)), Vector3(-.010, -.082, .006))
 		else:
 			var long: bool = wtype in ["speer", "stab", "sense", "grossschwert", "hammer"]
-			w.reparent(back, false); w.transform = Transform3D(Basis.from_euler(Vector3(0, 0, (.7 if i == 0 else -.7) + (PI if not long and not bow and wtype != "chakram" else 0.0))), Vector3((-.12 if long else .20) * (1 if i == 0 else -1) if wtype != "chakram" else 0.0, .10 if not long else .0, -.24))
+			w.reparent(back, false); w.transform = Transform3D(Basis.from_euler(Vector3(0, 0, (.7 if i == 0 else -.7) + (PI if not long and not bow and wtype != "chakram" else 0.0))), Vector3((-.12 if long else .14) * (1 if i == 0 else -1) if wtype != "chakram" else 0.0, .13 if not long else .0, -.215))
 
 func play(a: String, speed := 1.0, blend := .12, restart := false) -> void:
 	if cur == a and not restart: ap.speed_scale = speed; return
@@ -145,6 +150,7 @@ func _process(dt: float) -> void:
 		c[3] += ((tg - c[2]) * 110.0 - c[3] * 15.0) * dt; c[2] += c[3] * dt; var hard: float = c[2].dot(o); if hard < push * .92: c[2] += o * (push * .92 - hard)
 		c[4] = c[4].lerp(c[2], 1.0 - exp(-9 * dt)); var d2: Vector2 = c[4] * 1.35 - c[2] - o * maxf(0, push - .65) * 1.1
 		skel.set_bone_pose_rotation(c[0], Quaternion.from_euler(Vector3(-c[2].y, 0, c[2].x))); skel.set_bone_pose_rotation(c[1], Quaternion.from_euler(Vector3(-d2.y, 0, d2.x)))
+	if aur: Rise.move(aur, _t, dt, skel.get_bone_global_pose(_bn.chest).origin + Vector3(0, .10, 0), skel.get_bone_global_pose(_bn.head) * Vector3(0, .30, 0), _vel.length())
 	_grip = move_toward(_grip, 1.0 if drawn and cur not in ["wave", "cheer", "hug", "sit"] else .12, dt * 7); var fl: float = _grip if wtype in ["bogen", "doppelklingen", "faeuste"] or cur == "guard" else maxf(.12, _grip * .45)
 	skel.set_bone_pose_rotation(_bn.finL, Quaternion.from_euler(Vector3(0, 0, -1.25 * fl))); skel.set_bone_pose_rotation(_bn.finR, Quaternion.from_euler(Vector3(0, 0, 1.25 * _grip)))
 	var bk := 1.075 if int(look.body) == 1 else 1.0; skel.set_bone_pose_scale(_bn.chest, Vector3(bk, 1.0 + (bk - 1) * .4, 1.0 + (bk - 1) * .7)); skel.set_bone_pose_scale(_bn.neck, Vector3(1 / bk, 1 / (1.0 + (bk - 1) * .4), 1 / (1.0 + (bk - 1) * .7)))
