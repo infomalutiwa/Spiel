@@ -1,0 +1,57 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Zwei Lichter"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.6", "GL Compatibility")
+boot_splash/bg_color=Color(0.071, 0.082, 0.18, 1)
+boot_splash/show_image=false
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=0
+
+[input_devices]
+
+pointing/emulate_touch_from_mouse=false
+pointing/emulate_mouse_from_touch=true
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=1
+anti_aliasing/quality/msaa_3d=1
+environment/defaults/default_clear_color=Color(0.6, 0.8, 0.95, 1)
+
+[shader_globals]
+
+zl_shadow={
+"type": "color",
+"value": Color(0.80, 0.84, 0.98, 1)
+}
+zl_rim={
+"type": "color",
+"value": Color(0.75, 0.85, 1, 1)
+}
+
+[importer_defaults]
+
+scene={
+"animation/fps": 24,
+"animation/import": true,
+"meshes/create_shadow_meshes": false,
+"meshes/ensure_tangents": false,
+"meshes/force_disable_compression": true,
+"meshes/generate_lods": false,
+"meshes/light_baking": 0,
+"skins/use_named_skins": true
+}
