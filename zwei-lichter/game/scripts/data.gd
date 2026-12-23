@@ -1,5 +1,6 @@
 class_name D
 # all content tables
+const FIG := [["#e86f97", "#e9b95a"], ["#5b9be8", "#d8e2f2"], ["#e2552e", "#e0a04e"], ["#8a5fc0", "#d2b36a"], ["#ff8272", "#f2c983"], ["#2a96a6", "#f3bf45"], ["#ffcf3a", "#cdd6e6"], ["#2f8c82", "#dd9f48"], ["#7a62e0", "#efd58a"], ["#c02f55", "#b9aecb"]]   # accent, metal per style
 const TH := ["bluete", "frost", "glut", "pilz", "koralle", "duene", "sturm", "uhrwerk", "stern", "nebel"]
 const BIOME := [
 	{"n": "Blütenhain", "g0": "#6fbf5a", "g1": "#b4dc6a", "path": "#e6cf9c", "rock": "#9a8f80", "rock2": "#6f7c74", "acc": "#f59ab5", "sky": "#6cb8f0", "fog": "#cfeaf6", "mat": "Blütenharz"},

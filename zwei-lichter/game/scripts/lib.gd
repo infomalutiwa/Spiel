@@ -4,6 +4,8 @@ static var _sc := {}
 static var _me := {}
 static var shader: Shader
 static var outline: Shader
+static var hshader: Shader
+static var hline: Shader
 static var _shared: ShaderMaterial
 static var lowq := false
 static func scene(f: String) -> PackedScene:
@@ -13,6 +15,11 @@ static func toon(c := Color.WHITE, thin := 1.0, line := true) -> ShaderMaterial:
 	if not shader: shader = load("res://shaders/toon.gdshader"); outline = load("res://shaders/outline.gdshader")
 	var m := ShaderMaterial.new(); m.shader = shader; m.set_shader_parameter("tint", c)
 	if line and not lowq: var o := ShaderMaterial.new(); o.shader = outline; o.set_shader_parameter("width", .0034 * thin); m.next_pass = o
+	return m
+static func hero() -> ShaderMaterial:                     # characters: painted face, patterns, hair and skin shading
+	if not hshader: hshader = load("res://shaders/hero.gdshader"); hline = load("res://shaders/hero_line.gdshader")
+	var m := ShaderMaterial.new(); m.shader = hshader; m.set_shader_parameter("pats", load("res://assets/fig/pats.png")); m.set_shader_parameter("face_tex", load("res://assets/fig/face.png"))
+	if not lowq: var o := ShaderMaterial.new(); o.shader = hline; m.next_pass = o
 	return m
 static func shared() -> ShaderMaterial:
 	if not _shared: _shared = toon(Color.WHITE, 1.0, false)

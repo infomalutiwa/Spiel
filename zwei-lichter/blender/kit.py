@@ -60,7 +60,7 @@ class Geo:
     def __enter__(s): return s
     def __exit__(s, *a): s.stack.pop()
     # -- raw add
-    def add(s, V, F, C, N=None, kind=MATTE, par=0., flat=False, fix=False, bone=None):
+    def add(s, V, F, C, N=None, kind=MATTE, par=0., flat=False, fix=False, bone=None, uv2=None, tile=0, weld=False):
         V = np.asarray(V, float).reshape(-1, 3); F = [tuple(f) for f in F]; T = []
         for f in F:
             for i in range(1, len(f) - 1): T.append((f[0], f[i], f[i + 1]))
@@ -71,9 +71,10 @@ class Geo:
         if fix:
             m = V.mean(0)
             if ((V[T[:, 0]] - m) * fn).sum() < 0: T = T[:, ::-1]; fn = -fn
+        U2 = np.zeros((len(V), 2)) if uv2 is None else np.asarray(uv2, float).reshape(-1, 2)
         if N is None:
             if flat:
-                V, C, par = V[T.reshape(-1)], C[T.reshape(-1)], par[T.reshape(-1)]; N = np.repeat(norm(fn), 3, 0); T = np.arange(len(V)).reshape(-1, 3)
+                V, C, par, U2 = V[T.reshape(-1)], C[T.reshape(-1)], par[T.reshape(-1)], U2[T.reshape(-1)]; N = np.repeat(norm(fn), 3, 0); T = np.arange(len(V)).reshape(-1, 3)
             else:
                 N = np.zeros_like(V)
                 for k in range(3): np.add.at(N, T[:, k], fn)
@@ -84,7 +85,8 @@ class Geo:
         key = np.round(Vw * 4000).astype(np.int64); _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.reshape(-1); acc = np.zeros((inv.max() + 1, 3)); fw = np.cross(Vw[T[:, 1]] - Vw[T[:, 0]], Vw[T[:, 2]] - Vw[T[:, 0]])
         for k in range(3): np.add.at(acc, inv[T[:, k]], fw)      # smooth hull normal for outlines
         H = norm(acc)[inv]; H[np.linalg.norm(acc, axis=1)[inv] < 1e-12] = Nw[np.linalg.norm(acc, axis=1)[inv] < 1e-12]
-        s.parts.append(dict(H=H, V=Vw, N=Nw, T=T, C=np.clip(C, 0, 1), K=np.full(len(Vw), kind / 8.), P=par, S=sk)); return s
+        if weld: Nw = H.copy()
+        s.parts.append(dict(U2=U2, TL=np.full(len(Vw), tile), H=H, V=Vw, N=Nw, T=T, C=np.clip(C, 0, 1), K=np.full(len(Vw), kind / 8.), P=par, S=sk)); return s
     # -- surfaces
     def surf(s, P, col, closed=True, caps=(1, 1), **kw):
         P = np.asarray(P, float); nv, nu = P.shape[:2]; F = []; V = P.reshape(-1, 3); m = nu if closed else nu - 1
@@ -219,7 +221,7 @@ class Geo:
             for c, r in B: s.ball(c, r * .84, dark(cd, .78), seg=9, rows=6, kind=LEAF, par=.3 * wind, **kw)
         return s.add(V, F, np.array(C), N=np.array(N), kind=LEAF, par=P, **kw)
     # -- finish
-    def bake(s, ao=.55, dist=None, rays=14, bones=None):
+    def bake(s, ao=.55, dist=None, rays=14, bones=None, occ_=None, noao=()):
         V = np.concatenate([p['V'] for p in s.parts]); o = 0; T = []
         for p in s.parts: T.append(p['T'] + o); o += len(p['V'])
         T = np.concatenate(T); N = np.concatenate([p['N'] for p in s.parts]); C = np.concatenate([p['C'] for p in s.parts]); K = np.concatenate([p['K'] for p in s.parts]); P = np.concatenate([p['P'] for p in s.parts])
@@ -227,9 +229,9 @@ class Geo:
             import bpy  # Blender's python module provides mathutils
             from mathutils.bvhtree import BVHTree
             from mathutils import Vector
-            size = np.ptp(V, axis=0).max(); dist = dist or size * .16; bv = BVHTree.FromPolygons(V.tolist(), T.tolist()); g = np.random.default_rng(1); D = norm(g.normal(size=(rays, 3))); occ = np.zeros(len(V)); cache = {}
+            size = np.ptp(V, axis=0).max(); dist = dist or size * .16; bv = BVHTree.FromPolygons(V.tolist() + (occ_[0].tolist() if occ_ else []), T.tolist() + ((occ_[1] + len(V)).tolist() if occ_ else [])); g = np.random.default_rng(1); D = norm(g.normal(size=(rays, 3))); occ = np.zeros(len(V)); cache = {}
             for i in range(len(V)):
-                if K[i] in (GLOW / 8., LEAF / 8.): continue
+                if K[i] in (GLOW / 8., LEAF / 8., *noao): continue
                 key = (round(V[i][0], 3), round(V[i][1], 3), round(V[i][2], 3), round(N[i][0], 1), round(N[i][1], 1), round(N[i][2], 1))
                 if key not in cache:
                     d = D * np.sign(D @ N[i])[:, None]; d = norm(d + N[i] * .5); o_ = Vector(V[i] + N[i] * size * .004); h = 0.
@@ -239,7 +241,7 @@ class Geo:
                     cache[key] = h / rays
                 occ[i] = cache[key]
             m = 1 - ao * np.clip(occ * 1.25, 0, 1); C = C * np.stack([m, m ** 1.12, m ** .92], 1)
-        out = dict(name=s.name, H=np.concatenate([p['H'] for p in s.parts]), V=V, N=N, T=T, C=np.clip(C, 0, 1), UV=np.stack([K, P], 1))
+        out = dict(U2=np.concatenate([p['U2'] for p in s.parts]), TL=np.concatenate([p['TL'] for p in s.parts]), name=s.name, H=np.concatenate([p['H'] for p in s.parts]), V=V, N=N, T=T, C=np.clip(C, 0, 1), UV=np.stack([K, P], 1))
         if bones is not None:
             idx = {b[0]: i for i, b in enumerate(bones)}; heads = {b[0]: np.asarray(b[2], float) for b in bones}; kids = {}
             for b in bones: kids.setdefault(b[1], []).append(b[0])
@@ -317,7 +319,9 @@ def write_glb(path, meshes, bones=None, clips=()):
     for m in meshes:
         at = dict(POSITION=acc(m['V'].astype(np.float32), 5126, 'VEC3', 34962, mm=True), NORMAL=acc(m['N'].astype(np.float32), 5126, 'VEC3', 34962), TEXCOORD_0=acc(np.round(np.clip(m['UV'], 0, 1) * 65535).astype(np.uint16), 5123, 'VEC2', 34962, norm_=True))
         at['TANGENT'] = acc(np.concatenate([m['H'], np.ones((len(m['V']), 1))], 1).astype(np.float32), 5126, 'VEC4', 34962)
-        at['COLOR_0'] = acc(np.concatenate([np.round(m['C'] * 255), np.full((len(m['V']), 1), 255)], 1).astype(np.uint8), 5121, 'VEC4', 34962, norm_=True)
+        uv2 = 'TL' in m and (m['TL'].any() or np.abs(m['U2']).max() > 0)
+        if uv2: at['TEXCOORD_1'] = acc(m['U2'].astype(np.float32), 5126, 'VEC2', 34962)
+        at['COLOR_0'] = acc(np.concatenate([np.round(m['C'] * 255), m['TL'][:, None] if uv2 else np.full((len(m['V']), 1), 255)], 1).astype(np.uint8), 5121, 'VEC4', 34962, norm_=True)
         if bones and 'J' in m: at['JOINTS_0'] = acc(m['J'].astype(np.uint8), 5121, 'VEC4', 34962); w8 = np.round(m['W'] * 255).astype(int); w8[np.arange(len(w8)), w8.argmax(1)] += 255 - w8.sum(1); at['WEIGHTS_0'] = acc(w8.astype(np.uint8), 5121, 'VEC4', 34962, norm_=True)
         big = len(m['V']) > 65000; gm.append(dict(name=m['name'], primitives=[dict(attributes=at, indices=acc(m['T'].reshape(-1).astype(np.uint32 if big else np.uint16), 5125 if big else 5123, 'SCALAR', 34963), material=0)]))
         nd = dict(name=m['name'], mesh=len(gm) - 1); tris += len(m['T'])
