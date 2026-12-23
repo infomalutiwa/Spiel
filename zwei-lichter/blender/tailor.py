@@ -2,7 +2,7 @@
 from hairs import *
 BAND, BROC, EMB = 1, 17, 33                                              # + theme index: hem band, brocade, emblem (tile + 1)
 LACE, STRAP, CHAIN, RIB, ZIG, WEAVE, KNIT, LEATH, QUILT, SCALE, STRIPE, LACING, BUTTON, BONE, FEATH, FUR, NET, STARS, WRAP, DIAM = 12, 13, 14, 15, 16, 27, 28, 29, 30, 31, 32, 43, 44, 45, 46, 47, 49, 50, 51, 11
-SKC = '#ffeee7'
+SKC = '#fff7f3'
 def skw(v):
     a = math.atan2(v[0], v[2]) / (TAU / 8) % 8; k = int(a); f = a - k; h = float(sm(.90, .975, v[1])); lo = float(1 - sm(.58, .74, v[1])); o = [('hips', h)]
     for i, w in ((k % 8, 1 - f), ((k + 1) % 8, f)): o += [(f'sk1{SKD[i]}', w * (1 - h) * (1 - lo)), (f'sk2{SKD[i]}', w * (1 - h) * lo)]
@@ -17,7 +17,7 @@ class Fit:
     def __init__(s, t, cut, bust):
         s.t, s.g, s.B = t, Geo(f'outfit_{t.key}_{"ab"[cut]}', cut), Body(bust); s.w, s.m, s.d, s.a, s.me, s.l = t.cloth, t.main, t.dark, t.accent, t.metal, t.light; s.i = t.i
     # ---- trunk
-    def torso(s, top, bot, col, off=.006, tile=0, uv=(6, 3), a0=0, a1=TAU, rows=12, seg=36, trim=(0, 0), kind=CLOTH, tr=.0032, sk=None, arms=True, lin=None, rmax=.143, fold=0.):
+    def torso(s, top, bot, col, off=.006, tile=0, uv=(6, 3), a0=0, a1=TAU, rows=16, seg=48, trim=(0, 0), kind=CLOTH, tr=.0030, sk=None, arms=True, lin=None, rmax=.143, fold=0.):
         g = s.g; cl = a1 - a0 > 6.2; A = ANG(seg, a0, a1); f = [(lambda a, v=v: (top(a) if callable(top) else top) * (1 - v) + (bot(a) if callable(bot) else bot) * v) for v in np.linspace(0, 1, rows)]; O = np.full((rows, len(A)), off) if not callable(off) else np.array([[off(v, a) for a in A] for v in np.linspace(0, 1, rows)])
         if fold: O = O + fold * np.array([[max(0, S(v * 21 + 2.2 * S(a * 2))) for a in A] for v in np.linspace(0, 1, rows)])
         P = s.B.torso(f, A, O, rmax, ('torso', 'neck', 'armL', 'armR') if arms else ('torso', 'neck'), xl=.114 if arms and kind != SKIN else None); g.skin = sk or TW; grid(g, P, col, uv, tile, cl, (0, P[..., 1].mean(), 0), kind=kind)
@@ -76,15 +76,20 @@ class Fit:
             f, a, b = frame(T[i])
             for k in range(8): x = (k + .5 * (i % 2)) * TAU / 8 + R.uniform(-.25, .25); d = a * C_(x) + b * S(x); l = r * R.uniform(.75, 1.25); g.tube([Q[i] + d * r * .55, Q[i] + d * r * .95 + T[i] * l * lay * .5 + V3(0, -.10 * l, 0), Q[i] + d * r * 1.15 + T[i] * l * lay * 1.3 + V3(0, -.35 * l, 0)], [r * .34, r * .25, .0005], (dark(col, .80), col, col), 4, n=4, kind=CLOTH)
     # ---- limbs
-    def wrap(s, n, sd, t0, t1, off, col, tile=0, uv=(4, 3), rows=12, seg=16, folds=(0, 0), trim=(0, 0), kind=CLOTH, tr=.0030, sk=None, parts=None, cap_=False, a0=0, a1=TAU, rmax=.125, lin=None):
+    def wrap(s, n, sd, t0, t1, off, col, tile=0, uv=(4, 3), rows=16, seg=24, folds=(0, 0), trim=(0, 0), kind=CLOTH, tr=.0030, sk=None, parts=None, cap_=False, a0=0, a1=TAU, rmax=.125, lin=None):
         g = s.g; ts = np.linspace(t0, t1, rows); ts = np.concatenate([[-.1, -.085, -.065, -.04, -.018], ts[ts > -.001]]) if cap_ else ts; cl = a1 - a0 > 6.2; A = ANG(seg, a0, a1); v = np.linspace(0, 1, len(ts)); o = np.interp(v, np.linspace(0, 1, len(off)), off) if np.ndim(off) else np.full(len(ts), off); O = np.repeat(o[:, None], len(A), 1)
-        if folds[1]: O = O + folds[1] * np.array([[max(0, S(folds[0] * x * TAU + 1.6 * S(a + x * 9) + a)) ** 1.5 for a in A] for x in v])
+        if folds[1]: O = O + folds[1] * np.array([[max(0, S(folds[0] * x * TAU + 1.6 * S(a + x * 9) + a)) ** 1.5 * min(1, x * 7) * min(1, (1 - x) * 7) for a in A] for x in v])
         sl = cap_ and kind != SKIN
         if sl: O = O + .0045 * np.clip(1 - ts / .30, 0, 1)[:, None]
-        P = s.B.limb(n, sd, ts, A, O, rmax, xc=.097 if sl else None, parts=parts or ((n + sd, 'torso') if n == 'arm' and t0 < .12 else (n + sd,))); J = ('arm', 'fore', 'hand') if n == 'arm' else ('leg', 'shin', 'foot'); base = 'chest' if n == 'arm' else 'hips'; g.skin = sk or ([base] if t0 < .16 else []) + [j + sd for j, a, b in zip(J, (-.2, .40, .93), (.60, 1.0, 1.4)) if t1 > a and t0 < b]
+        if kind == SKIN and cap_: rmax = np.interp(ts, [.02, .09, .16], [.075, .055, .038])[:, None]
+        P = s.B.limb(n, sd, ts, A, O, rmax, xc=.097 if sl else None, parts=parts or ((n + sd, 'torso') if n == 'arm' and t0 < .12 else (n + sd,))); J = ('arm', 'fore', 'hand') if n == 'arm' else ('leg', 'shin', 'foot'); base = 'chest' if n == 'arm' else 'hips'; g.skin = sk or [base] + [j + sd for j in J]        # same bones for every layer, so skin and cloth move together
         out = None if cl else P.reshape(-1, 3).mean(0) - norm(P.reshape(-1, 3).mean(0) - s.B.limb(n, sd, [np.clip((t0 + t1) / 2, 0, 1)], [0.], 0.0, .0001)[0][0]) * .2
         if folds[1] and not callable(col): c = rgb(col); fo = folds; mx = O.max() + 1e-9; col = lambda u, vv, p, c=c: c * (1 - .10 * vv)
-        (slab(g, P, col, lin, .003, cl, out, uv, tile, kind=kind) if lin is not None else grid(g, P, col, uv, tile, cl, out, kind=kind))
+        if n == 'arm' and cl and kind == CLOTH and o.max() > .025:              # wide sleeve: hangs lower at the back, soft folds at the mouth
+            q_ = np.clip(o - .014, 0, None)[:, None] * np.clip((ts - .4) / .3, 0, 1)[:, None]; dn = norm(H['hand' + sd] - H['fore' + sd]); w_ = (.5 - .5 * np.cos(A))[None]; P = P + dn * (q_ * w_ * 1.7)[..., None]; c_ = P.mean(1, keepdims=True); P = c_ + (P - c_) * (1 + 1.3 * q_ * np.sin(A * 7 + 1)[None] + .7 * q_ * np.sin(A * 3)[None])[..., None]
+        if lin is not None and cl:                                             # lining only where one can look in
+            h_ = len(ts) // 2; c_ = P.mean(1, keepdims=True); I = P - norm(P - c_) * np.minimum(.007, .3 * np.linalg.norm(P - c_, axis=-1, keepdims=True)); from figure import _inner; _inner(g, I[h_:], lin, uv, 0, c_.mean((0, 1)), kind=kind); grid(g, np.stack([P[-1], I[-1]]), g.color(col, P)[-1].mean(0), closed=True, kind=kind)
+        (slab(g, P, col, lin, .003, cl, out, uv, tile, kind=kind) if lin is not None and not cl else grid(g, P, col, uv, tile, cl, out, kind=kind))
         for e, j in zip(trim, (0, -1)):
             if e: s.pipe(P[j], tr, closed=cl)
         return P
@@ -121,11 +126,11 @@ class Fit:
     # ---- skirts, tails, capes
     def skirt(s, y0, length, flare, col, a0=0, a1=TAU, pleats=(0, 0), tile=0, band=.055, bcol=None, lin=None, off=.012, seg=None, rows=9, p=.8, uvr=1., trim=True, sharp=False, sk=skw, side_=True, wav=0., btile=None, rz=.86, r0=None, sag=0.):
         """length, flare: number or f(angle); pleats (count, depth)"""
-        g = s.g; cl = a1 - a0 > 6.2; n = seg or (max(28, pleats[0] * 4) if pleats[0] else 32); A = ANG(n, a0, a1); W = s.B.torso([y0], A, off, parts=('torso',))[0]; lf = length if callable(length) else (lambda a: length); ff = flare if callable(flare) else (lambda a: flare); g.skin = sk
+        g = s.g; cl = a1 - a0 > 6.2; n = seg or max(60 if a1 - a0 > 4 else 36, pleats[0] * 4); fr = 1.7; A = ANG(n, a0, a1); W = s.B.torso([y0], A, off, parts=('torso',))[0]; lf = length if callable(length) else (lambda a: length); ff = flare if callable(flare) else (lambda a: flare); g.skin = sk
         def pt(v, i):
-            a = A[i]; q = W[i]; L = lf(a); d = norm(V3(q[0], 0, q[2] + .01)); x = (a * pleats[0] / TAU) % 1 if pleats[0] else 0; pl = pleats[1] * ((1 - abs(2 * x - 1) if not sharp else (1 - x)) - .5) * (.25 + .75 * v) if pleats[0] else 0; r = ff(a) * v ** p + pl + wav * S(a * 5 + 1) * v; return V3(q[0] + d[0] * r, q[1] - L * v + (sag * v * abs(S(a * 3))), q[2] + d[2] * r * (rz if d[2] > 0 else 1.))
+            a = A[i]; q = W[i]; L = lf(a); d = norm(V3(q[0], 0, q[2] + .01)); x = (a * pleats[0] / TAU) % 1 if pleats[0] else 0; pl = pleats[1] * ((1 - abs(2 * x - 1) if not sharp else (1 - x)) - .5) * (.25 + .75 * v) if pleats[0] else 0; r = ff(a) * v ** p + pl + (wav * S(a * 5 + 1) + (0 if pleats[0] else .013 * (S(a * 11 + fr) + .6 * S(a * 7 + 2 * fr)))) * v ** 1.3; return V3(q[0] + d[0] * r, q[1] - L * v + (sag * v * abs(S(a * 3))), q[2] + d[2] * r * (rz if d[2] > 0 else 1.))
         def cc(c):
-            c = rgb(c); return lambda u, v, p: c * (1 - (.30 * (1 - (1 - abs(2 * ((a0 + (a1 - a0) * u) * pleats[0] / TAU % 1) - 1) if not sharp else 1 - (a0 + (a1 - a0) * u) * pleats[0] / TAU % 1)) if pleats[0] else 0)) * (1 - .16 * v)
+            c = rgb(c); return lambda u, v, p: c * (1 - (.30 * (1 - (1 - abs(2 * ((a0 + (a1 - a0) * u) * pleats[0] / TAU % 1) - 1) if not sharp else 1 - (a0 + (a1 - a0) * u) * pleats[0] / TAU % 1)) if pleats[0] else 0)) * (1 - .16 * v) * (1 if pleats[0] else 1 - .13 * v * (.5 - .5 * S((a0 + (a1 - a0) * u) * 11 + fr)))
         Lm = max(lf(a) for a in A); vb = 1 - band / Lm if band else 1.; li = lin if lin is not None else dark(col, .62); per = sum(np.linalg.norm(pt(1, i) - pt(1, (i + 1) % len(A))) for i in range(len(A) - (0 if cl else 1))); R1 = [[pt(v, i) for i in range(len(A))] for v in np.linspace(0, vb, rows)]; slab(g, R1, cc(col), li, .0035, cl, (0, y0, 0) if 1 else None, (max(2, round(per / .11 * uvr)), max(1, Lm / .11 * uvr)), tile, kind=CLOTH)
         if band: R2 = [[pt(v, i) for i in range(len(A))] for v in np.linspace(vb, 1, 3)]; slab(g, R2, cc(bcol if bcol is not None else col), li, .0035, cl, (0, y0, 0), (max(2, round(per / band * .8)), 1), btile or s.i + BAND, kind=CLOTH)
         last = [pt(1, i) for i in range(len(A))]
@@ -170,4 +175,4 @@ class Fit:
         with g.push((0, CH + y * HS + .018, -.012), (tilt, 0, 0)):
             for k in range(n):
                 x = (k - (n - 1) / 2) / n * span * 2; p = V3(S(x) * r, .006 * S(k * 3), C_(x) * r * 1.05); d = norm(V3(S(x), .6, C_(x))); (blossom(g, p, d, .021 + .006 * (k % 3 == 0), s.t, 5, [s.a, '#ffffff', s.l][k % 3]) if k % 2 == 0 else [g.leaf(p, norm(d + V3(C_(x) * q, .1, -S(x) * q)), d, .036, .011, s.d, s.m, wind=0, kind=CLOTH) for q in (-1, 1)])
-    def make(s): return s.g.bake(ao=.46, dist=.10, rays=12, bones=BONES)
+    def make(s): return s.g.bake(ao=.30, dist=.07, rays=14, bones=BONES)

@@ -12,14 +12,14 @@ const HEROES := {
 	"fenno": ["Fenno", "Der Moorwanderer", "pilz", 1, "wurzel", "hammer", {"hair": 12, "hc": "#5a8a6a", "ec": "#c07ae0", "eyes": 0, "body": 1, "sc": "#f6dcc6"}, {"thorns": .5}, "Angreifer verletzen sich an ihm"],
 	"nerea": ["Nerea", "Stimme der Gezeiten", "koralle", 0, "frost", "chakram", {"hair": 8, "hc": "#7fd8d8", "ec": "#ff8a76", "eyes": 0, "body": 0, "sc": "#fff1e8"}, {"band": .30}, "+30 % Bandschaden"],
 	"corvin": ["Corvin", "Kapitän der Wolkensee", "koralle", 1, "frost", "bogen", {"hair": 11, "hc": "#e8d2a0", "ec": "#38b8c0", "eyes": 1, "body": 1, "sc": "#f6dcc6"}, {"first": .30}, "+30 % gegen unverletzte Gegner"],
-	"sahira": ["Sahira", "Tochter der Sonne", "duene", 0, "glut", "chakram", {"hair": 13, "hc": "#4a2f2a", "ec": "#e0a040", "eyes": 1, "body": 0, "sc": "#b98058"}, {"ult": .20}, "Ulti lädt 20 % schneller"],
-	"idris": ["Idris", "Wächter der Dünen", "duene", 1, "glut", "speer", {"hair": 14, "hc": "#3a2f3a", "ec": "#3fc0b0", "eyes": 2, "body": 1, "sc": "#8a5a40"}, {"execute": .30}, "+30 % gegen fast besiegte Gegner"],
+	"sahira": ["Sahira", "Tochter der Sonne", "duene", 0, "glut", "chakram", {"hair": 13, "hc": "#4a2f2a", "ec": "#e0a040", "eyes": 1, "body": 0, "sc": "#c9987a"}, {"ult": .20}, "Ulti lädt 20 % schneller"],
+	"idris": ["Idris", "Wächter der Dünen", "duene", 1, "glut", "speer", {"hair": 14, "hc": "#3a2f3a", "ec": "#3fc0b0", "eyes": 2, "body": 1, "sc": "#a47a66"}, {"execute": .30}, "+30 % gegen fast besiegte Gegner"],
 	"tessa": ["Tessa", "Der kleine Donner", "sturm", 0, "sturm", "faeuste", {"hair": 2, "hc": "#f6d95a", "ec": "#5aa7ff", "eyes": 0, "body": 0, "sc": "#fff1e8"}, {"spd": .08}, "+8 % Tempo"],
 	"raik": ["Raik", "Klinge des Gewitters", "sturm", 1, "sturm", "schwert", {"hair": 7, "hc": "#3a4a80", "ec": "#ffd23f", "eyes": 2, "body": 1, "sc": "#fff1e8"}, {"crit": .06}, "+6 % Krit-Chance"],
 	"ottilie": ["Ottilie", "Die Erfinderin", "uhrwerk", 0, "glut", "hammer", {"hair": 6, "hc": "#c98a4a", "ec": "#3f9a80", "eyes": 0, "body": 0, "sc": "#fff1e8"}, {"burst": .10}, "Treffer explodieren manchmal"],
 	"jaro": ["Jaro", "Pilot der Zahnradflotte", "uhrwerk", 1, "sturm", "faeuste", {"hair": 9, "hc": "#c0522f", "ec": "#5ac0a0", "eyes": 1, "body": 1, "sc": "#f6dcc6"}, {"gold": .25}, "+25 % Lichtstaub"],
 	"selene": ["Selene", "Die Sternenleserin", "stern", 0, "sturm", "stab", {"hair": 8, "hc": "#c8b4f4", "ec": "#a87af0", "eyes": 1, "body": 0, "sc": "#fff1e8"}, {"skill": .10, "ult": .10}, "+10 % Fähigkeiten und Ulti-Ladung"],
-	"astor": ["Astor", "Hüter der Himmelskarte", "stern", 1, "frost", "sense", {"hair": 14, "hc": "#f0ecf8", "ec": "#c08aff", "eyes": 1, "body": 1, "sc": "#e2b490"}, {"critd": .25}, "+25 % Krit-Schaden"],
+	"astor": ["Astor", "Hüter der Himmelskarte", "stern", 1, "frost", "sense", {"hair": 14, "hc": "#f0ecf8", "ec": "#c08aff", "eyes": 1, "body": 1, "sc": "#ecc6ac"}, {"critd": .25}, "+25 % Krit-Schaden"],
 	"vesper": ["Vesper", "Die letzte Laterne", "nebel", 0, "sturm", "sense", {"hair": 15, "hc": "#4a3a70", "ec": "#ff5f7f", "eyes": 2, "body": 0, "sc": "#fff1e8"}, {"giant": .20}, "+20 % gegen Elite und Bosse"],
 	"nox": ["Nox", "Der Nebelgänger", "nebel", 1, "wurzel", "doppelklingen", {"hair": 12, "hc": "#3a3560", "ec": "#ff4a6a", "eyes": 2, "body": 1, "sc": "#f6dcc6"}, {"echo": .10}, "Hiebe treffen manchmal doppelt"]}
 const FREE := ["liora", "lenn", "kaya", "raik"]

@@ -14,7 +14,7 @@ def P(hip=None, sp=None, ch=None, hd=None, ra=None, la=None, rl=None, ll=None, r
         if l: o['leg' + s] = (l[0], 0, sg * l[1]); o['shin' + s] = (l[2], 0, 0); o['foot' + s] = (l[3], 0, 0)
     return o
 Z0 = (0,) * 6
-REST = P((0, 0, 0, 0, 0, 0), Z0, Z0, Z0, (0, 9, -12, 0), (0, 9, -12, 0), (0, 3, 0, 0), (0, 3, 0, 0), Z0)
+REST = P((0, 0, 0, 0, 0, 0), Z0, Z0, Z0, (4, -2, -20, 0), (4, -2, -20, 0), (0, 2, 0, 0), (0, 2, 0, 0), Z0)
 G1 = P((2, -24, 0, 0, -.045, 0), (4, 4, 0), (4, 10, 0), (-4, 14, 0), (-24, 14, -46, 38), (-34, 18, -62, 0), (16, 8, 22, -34), (-26, 8, 30, -6))      # guard
 G2 = P((4, -34, 0, 0, -.06, 0), (6, -4, 0), (4, -6, 0), (-4, 34, 0), (-18, 24, -58, 30), (-52, -6, -66, 0, -26), (20, 9, 24, -40), (-30, 9, 34, -6))
 def runf(f, lean=12, a=46, arm=44, up=.05, tw=9, elb=-78):
@@ -23,13 +23,13 @@ def runf(f, lean=12, a=46, arm=44, up=.05, tw=9, elb=-78):
     o['hips'] = (lean * .6, tw * S(q), 3 * C_(q), 0, up * abs(S(q + .5)) - .03, 0); o['chest'] = (lean * .5, -tw * 1.7 * S(q), 0); o['head'] = (-lean * .7, tw * .8 * S(q), 0); return o
 def atk(name, wind, hit, t0=.12, t1=.20, hold=.08, L=.46, ez='x', st=G1):
     return Clip(name, [(0, st), (t0, wind, 'o'), (t1, hit, ez), (t1 + hold, {}), (L, st, 's')])
-def brth(k=1.): return lambda f: {'chest': (1.6 * k * S(f * TAU), 0, 0), 'armL': (0, 0, 1.5 * k * S(f * TAU)), 'armR': (0, 0, -1.5 * k * S(f * TAU)), 'head': (-1.2 * k * S(f * TAU), 3 * k * S(f * TAU), 0), 'hips': (0, 0, 0, 0, .004 * k * S(f * TAU), 0)}
+def brth(k=1.): return lambda f: {'chest': (1.6 * k * S(f * TAU), 0, 0), 'armL': (0, 0, .9 * k * S(f * TAU)), 'armR': (0, 0, -.9 * k * S(f * TAU)), 'head': (-1.2 * k * S(f * TAU), 3 * k * S(f * TAU), 0), 'hips': (0, 0, 0, 0, .004 * k * S(f * TAU), 0)}
 def spin(cl, deg, a=.2, b=.8):                                 # add a full body turn to an attack
     n = len(cl.times); f = np.clip((cl.times / cl.length - a) / (b - a), 0, 1); f = f * f * (3 - 2 * f); r = cl.tracks.setdefault('root', np.zeros((n, 6))); r[:, 1] += deg * f; return cl
 def clips():
     ST = lambda f, b, r=0: P(ll=(-f, 6, f * .9, 0), rl=(b, 8, 14, -b * .8)) if not r else P(rl=(-f, 6, f * .9, 0), ll=(b, 8, 14, -b * .8))
     J = lambda *d: {k: v for x in d for k, v in x.items()}
-    C = [Clip('idle', [(0, J(REST, P((0, 6, 1), hd=(0, -4, 0), ra=(6, 10, -14, 0), la=(-6, 10, -18, 0), ll=(-3, 4, 5, 0), rl=(3, 4, 4, 0)))), (2.4, {})], fn=brth(), loop=True), Clip('guard', [(0, G1), (1.6, {})], fn=brth(1.4), loop=True),
+    C = [Clip('idle', [(0, J(REST, P((0, 10, -4, -.014, -.006, 0), sp=(-2, -2, 3), ch=(-3, -4, 3), hd=(3, -5, -3), ra=(8, -1, -16, 0, 8), la=(2, 1, -30, 6, 14), ll=(-9, 4, 15, -4), rl=(3, -3, 1, 0)))), (2.4, {})], fn=brth(), loop=True), Clip('guard', [(0, G1), (1.6, {})], fn=brth(1.4), loop=True),
          Clip('walk', length=.95, loop=True, fn=lambda f: runf(f, 4, 26, 24, .02, 5, -24)), Clip('run', length=.62, loop=True, fn=runf), Clip('sprint', length=.5, loop=True, fn=lambda f: runf(f, 26, 56, 18, .07, 8, -40)),
          Clip('jump', [(0, P((8, 0, 0, 0, -.06, 0), ra=(20, 14, -30, 0), la=(20, 14, -30, 0), ll=(-34, 5, 60, 0), rl=(-34, 5, 60, 0))), (.12, P((-6, 0, 0, 0, 0, 0), ra=(-130, 24, -20, 0), la=(-130, 24, -20, 0), ll=(-60, 5, 80, 20), rl=(16, 5, 20, 30)), 'o'), (.4, {})]), Clip('fall', [(0, P((6, 0, 0), ra=(-60, 62, -24, 0), la=(-60, 62, -24, 0), ll=(-40, 6, 56, 14), rl=(10, 6, 34, 26))), (.7, {})], fn=lambda f: {'armL': (0, 0, 9 * S(f * TAU)), 'armR': (0, 0, -9 * S(f * TAU))}, loop=True),
          Clip('glide', [(0, P((40, 0, 0), (-8, 0, 0), (-10, 0, 0), (-26, 0, 0), (-30, 84, -8, 0), (-30, 84, -8, 0), (18, 6, 14, 30), (26, 6, 20, 30))), (1.6, {})], fn=lambda f: {'root': (0, 0, 4 * S(f * TAU)), 'legL': (6 * S(f * TAU), 0, 0), 'legR': (-6 * S(f * TAU), 0, 0)}, loop=True), Clip('land', [(0, P((14, 0, 0, 0, -.20, 0), (10, 0, 0), ra=(30, 34, -30, 0), la=(30, 34, -30, 0), ll=(-56, 10, 88, -20), rl=(-40, 10, 84, -30))), (.28, REST, 's')]),

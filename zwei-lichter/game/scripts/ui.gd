@@ -160,6 +160,7 @@ func preview(w: float) -> Control:
 	var c := SubViewportContainer.new(); c.stretch = true; c.custom_minimum_size = Vector2(w, 0); c.size_flags_vertical = SIZE_EXPAND_FILL; pv = SubViewport.new(); pv.own_world_3d = true; pv.transparent_bg = true; pv.msaa_3d = Viewport.MSAA_4X; c.add_child(pv); var cam := Camera3D.new(); cam.position = Vector3(0, 1.0, 4.3) if not pvz else Vector3(0, 1.50, 1.75); cam.fov = 28; cam.rotation.x = -.03; pv.add_child(cam); var l := DirectionalLight3D.new(); l.rotation = Vector3(-.6, -.5, 0); l.light_energy = 1.35; l.light_color = Color(1, .97, .92); pv.add_child(l); pvh = Hero.new(); pv.add_child(pvh); pvh.rotation.y = .35; pvh.ready.connect(_pvup)
 	c.gui_input.connect(func(e): if e is InputEventMouseMotion and e.button_mask: pvh.rotation.y += e.relative.x * .01); return c
 func _pvup() -> void:
+	pvh.fx.call_deferred("lift", 1.36)
 	var s: Dictionary = G().sv; if tab == "hero" and hsel != "": var h: Array = Rise.HEROES[hsel]; pvh.apply(h[6].merged({"theme": h[2], "cut": h[3], "asc": s.asc, "glow": D.ELC[h[4]]})); pvh.set_weapon(h[5], h[2]); pvh.face(1, 1.5); return
 	pvh.apply(G().prof().look); pvh.set_weapon(s.weapons[s.w].type, s.weapons[s.w].th); G().push_profile()
 
@@ -214,7 +215,7 @@ func _talents() -> Control:
 			var have: bool = i in s.tal.get(e, []); var a: Array = D.TALENT[e][i]; var free: bool = s.pts > 0 and not have and (i == 0 or (i - 1) in s.tal.get(e, [])); var b := tile(col([lab(a[0], 14, INK if have or free else Color(INK, .55), true, 108), lab(a[1], 12, Color(INK, .8 if have or free else .5), false, 108)], 0), have, func(): if free: s.pts -= 1; s.tal[e] = s.tal.get(e, []) + [i]; _new(); refresh(), 90, Color("#7ed86a") if free else Color.TRANSPARENT); b.custom_minimum_size = Vector2(124, 96); r.add_child(b)
 		v.add_child(r)
 	v.add_child(lab("Talente wirken nur im Element, das du gerade trägst. Jede Reihe geht von links nach rechts.", 15, Color(INK, .7))); return scroll(v)
-const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a", "#6a2c34", "#3a4a80", "#5a8a6a", "#4a3a70", "#e2543c", "#7fd8d8"]; const SC := ["#fff1e8", "#f6dcc6", "#e2b490", "#b98058", "#8a5a40", "#6a4432"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a", "#ff4a5a", "#38b8c0"]
+const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "#7ab4e8", "#a88ae0", "#7ac8a0", "#f08a5a", "#6a2c34", "#3a4a80", "#5a8a6a", "#4a3a70", "#e2543c", "#7fd8d8"]; const SC := ["#fff1e8", "#f6dcc6", "#ecc6ac", "#c9987a", "#a47a66", "#7e5a4c"]; const EC := ["#5aa7ff", "#5ac88a", "#c87a4a", "#a87af0", "#ff7a9a", "#f2c04a", "#ff4a5a", "#38b8c0"]
 const HN := ["Lang", "Wild", "Zwei Zöpfe", "Pferdeschwanz", "Bob", "Zwei Knoten", "Flechtzopf", "Stacheln", "Lange Wellen", "Seitenpony", "Glatt", "Tiefer Zopf", "Wolfsschnitt", "Korkenzieher", "Locken", "Schulterzopf"]
 func _look() -> Control:
 	var s: Dictionary = G().sv; var v := col([], 8)

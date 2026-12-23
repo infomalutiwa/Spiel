@@ -7,34 +7,43 @@ def chain(v, y0=1.50, off=0.):
     y = v[1]; a = 1 - sm(CH + .01, CH + .12, y); b = 1 - sm(1.22, 1.36, y); c = 1 - sm(.96, 1.12, y); return [(n, w) for n, w in (('head', 1 - a), ('hair1', a * (1 - b)), ('hair2', a * b * (1 - c)), ('hair3', a * b * c)) if w > .004]
 def sidew(s): return lambda v: [(n, w) for n, w in (('head', sm(CH - .05, CH + .10, v[1])), ('hair' + s, 1 - sm(CH - .05, CH + .10, v[1]))) if w > .004]
 def tailw(s): return lambda v: [('hair' + s, 1.)]
-def strand(g, P, w, sk=None, th=.34, n=None, up=None, prof=(.55, .92, 1., .95, .72, .38, .02), grad=(0., 1.), root=RT, kind=HAIR, twist=0., col=MD, soft=.58):
-    """one lock: lens-shaped section, flat inside, pointed end"""
-    Q = smooth_path(P, n or 11); n = len(Q); t = np.linspace(0, 1, n); W = interp(prof, t) * w; T = norm(np.gradient(Q, axis=0)); c = np.stack([Q[:, 0] * 0, np.clip(Q[:, 1], CH + .02, CH + .16) * (Q[:, 1] > CH + .02) + Q[:, 1] * (Q[:, 1] <= CH + .02), np.full(n, -.012)], 1); O = Q - c if up is None else np.tile(np.asarray(up, float), (n, 1)); O = norm(O - T * (O * T).sum(1, keepdims=True)); X = norm(np.cross(T, O))
+SEC = [(-1, 0), (-.80, .46), (-.42, .86), (0, 1), (.42, .86), (.80, .46), (1, 0), (0, -.30)]
+EDG = (.74, .90, 1., 1., 1., .90, .74, .62)
+def fp(a, y, off):
+    """like hp, but hangs straight down below the cheekbone"""
+    p = hp(a, max(y, .088), off); return p if y >= .088 else V3(p[0], CH + y * HS, p[2] + .10 * (.088 - y))
+def strand(g, P, w, sk=None, th=.34, n=None, up=None, prof=(.52, .88, 1., .98, .88, .72, .52, .30, .12, .01), grad=(0., 1.), root=RT, kind=HAIR, twist=0., col=MD, soft=.74):
+    """one lock: broad smooth body, rounded outside, long sharp point"""
+    Q = smooth_path(P, max(n or 0, 11)); n = len(Q); t = np.linspace(0, 1, n); W = interp(prof, t) * w; T = norm(np.gradient(Q, axis=0)); c = np.stack([Q[:, 0] * 0, np.clip(Q[:, 1], CH + .02, CH + .16) * (Q[:, 1] > CH + .02) + Q[:, 1] * (Q[:, 1] <= CH + .02), np.full(n, -.012)], 1); O = Q - c if up is None else np.tile(np.asarray(up, float), (n, 1)); O = norm(O - T * (O * T).sum(1, keepdims=True)); X = norm(np.cross(T, O))
     if twist: a = twist * t; O, X = O * np.cos(a)[:, None] + X * np.sin(a)[:, None], X * np.cos(a)[:, None] - O * np.sin(a)[:, None]
-    sec = [(-1, 0), (-.62, .72), (0, 1), (.62, .72), (1, 0), (0, -.35)]; R = [[Q[i] + X[i] * a * W[i] + O[i] * b * W[i] * th for a, b in sec] for i in range(n)]; par = np.repeat((grad[0] + (grad[1] - grad[0]) * t)[:, None], 7, 1); g.skin = sk or 'head'; L = np.linalg.norm(np.diff(Q, axis=0), axis=1).sum(); r0 = g.rnd.random()
-    rc, cc = rgb(root), rgb(col); ed = (.66, .95, 1., .95, .66, .60); grid(g, R, lambda u, v, p: (rc + (cc - rc) * min(1, .15 + v * 2.2)) * np.array([.98 + .02 * ed[int(u * 6 + .5) % 6]] * 3) * V3(ed[int(u * 6 + .5) % 6] ** 1.0, ed[int(u * 6 + .5) % 6] ** 1.12, ed[int(u * 6 + .5) % 6] ** .8), (max(.12, w * 9.), L * .6, r0, 0), 48, True, kind=kind, par=par)
-    q = g.parts[-1]; A, _ = g.stack[-1]; q['N'] = norm(q['N'] * (1 - soft) + np.repeat((O @ A.T), 7, 0) * soft)
-def cap(g, front=.205, nape=.035, off=.024):
-    A = ANG(36); f = np.cos(A); hl = np.where(f > 0, .135 + (front - .135) * np.clip(f, 0, 1) ** .6, .135 + (nape - .135) * np.clip(-f * 1.6, 0, 1) ** .8); P = [hp(A, hl + (.246 - hl) * k, off * min(1, .25 + j * .28)) for j, k in enumerate((0, .12, .3, .5, .68, .84, .95, 1))]; g.skin = 'head'; grid(g, P[::-1], (MD, MD, MD, mix(RT, MD, .55)), (4, 1), 48, True, kind=HAIR)
-def fringe(g, spec, part=0., root=.232, lift=.026, th=.30):
-    """spec: (root angle, end angle, end height, width)"""
-    for a0, a1, y1, w in spec: w *= .88; m = max(y1 + .02, .150); strand(g, [hp(part + (a0 - part) * .35, root, .020), hp(part + (a0 - part) * .8, .210, lift * 1.12), hp(a0 * .75 + a1 * .25, (.200 + m) / 2, lift * 1.02), hp(a0 * .35 + a1 * .65, (m + y1) / 2 + .006, lift * .92), hp(a1, y1, lift * .55)], w, th=th, prof=(.45, .85, 1., .92, .62, .02))
-    for k, (a0, a1, y1, w) in enumerate(spec): d = (.075 if k % 2 else -.07); strand(g, [hp(part + (a0 - part) * .4, root, .021), hp(part + (a0 + d - part) * .8, .206, lift * 1.2), hp((a0 + d) * .7 + a1 * .3, .172, lift * 1.13), hp(a1 + d * 1.5, y1 + .010 + .012 * (k % 3), lift * .85)], w * .42, th=.5, prof=(.4, .9, 1., .7, .02), n=9); d *= -.9; strand(g, [hp(part + (a0 - part) * .5, root - .010, .024), hp(part + (a0 + d - part) * .9, .198, lift * 1.22), hp((a0 + d) * .5 + a1 * .5, .165, lift * 1.12), hp(a1 + d * 1.3, y1 + .022 - .010 * (k % 3), lift * .9)], w * .30, th=.5, prof=(.3, .9, 1., .7, .02), n=8)
-def flow(g, spec, crown=(math.pi, .236), sk=None, th=.32, lift=.024, **kw):
+    R = [[Q[i] + X[i] * a * W[i] + O[i] * b * W[i] * th for a, b in SEC] for i in range(n)]; par = np.repeat((grad[0] + (grad[1] - grad[0]) * t)[:, None], 9, 1); g.skin = sk or 'head'; L = np.linalg.norm(np.diff(Q, axis=0), axis=1).sum(); r0 = g.rnd.random(); tone = .93 + .07 * g.rnd.random()
+    rc, cc = rgb(root), rgb(col); grid(g, R, lambda u, v, p: (rc + (cc - rc) * min(1, .15 + v * 2.2)) * tone * V3(EDG[int(u * 8 + .5) % 8], EDG[int(u * 8 + .5) % 8] ** 1.12, EDG[int(u * 8 + .5) % 8] ** .85), (max(.12, w * 7.), L * .5, r0, 0), 48, True, kind=kind, par=par)
+    q = g.parts[-1]; A, _ = g.stack[-1]; q['TL'] = np.clip((q['V'][:, 1] - CH) / .36 * 250 + 1, 1, 251); q['N'] = norm(q['N'] * (1 - soft) + np.repeat((O @ A.T), 9, 0) * soft)
+def cap(g, front=.205, nape=.035, off=.031):
+    A = ANG(36); f = np.cos(A); hl = np.where(f > 0, .135 + (front - .135) * np.clip(f, 0, 1) ** .6, .135 + (nape - .135) * np.clip(-f * 1.6, 0, 1) ** .8); P = [hp(A, hl + (.246 - hl) * k, off * min(1.3, .20 + j * .22)) for j, k in enumerate((0, .12, .3, .5, .68, .84, .95, 1))]; g.skin = 'head'; grid(g, P[::-1], (MD, MD, MD, mix(RT, MD, .55)), (4, 1), 48, True, kind=HAIR)
+def fringe(g, spec, part=0., root=.240, lift=.038, th=.34):
+    """spec: (root angle, end angle, end height, width); big locks that rise from the parting, bow outwards and hook in at the point, thin ones on top"""
+    for k, (a0, a1, y1, w) in enumerate(spec):
+        thin = w < .013; o = lift * (1.22 if thin else 1.0 + .10 * (k % 2)); m = max(y1 + .035, .160); sg = 1 if a1 > part else -1; bow_ = sg * (.085 if not thin else .05); hook = -sg * (.020 if not thin else -.05)
+        strand(g, [hp(part + (a0 - part) * .28, root, .030), hp(part + (a0 - part) * .70, .222, o * 1.16), hp(a0 + bow_ * .5, (.212 + m) / 2, o * 1.16), fp(a0 * .45 + a1 * .55 + bow_, (m + y1) / 2 + .008, o * .92), fp(a1 + bow_ * .45, y1 + .014, o * .68), fp(a1 + hook, y1 - .010, o * .50)], w * (1.18 if not thin else 1.), th=th * .8 if not thin else .6, n=17 if not thin else 11, prof=(.40, .78, .96, 1., .95, .82, .62, .40, .18, .01))
+def flow(g, spec, crown=(math.pi, .236), sk=None, th=.34, lift=.034, **kw):
     """locks that start at the crown and run over the head: (angle, end point or (angle, y, off), width[, bulge])"""
-    for a, e, w, *q in spec: b = q[0] if q else 0.; E_ = np.asarray(e, float) if len(e) == 3 and abs(e[1]) > .6 else hp(*e); d = a; y1 = .155; strand(g, [hp(crown[0] + (d - crown[0]) * .3, crown[1], .020), hp(d, .207, lift * 1.12), hp(d, y1, lift + b), (hp(d, .10, lift + b) + E_) / 2 + V3(S(d), 0, C_(d)) * b, E_], w, sk or chain, th=th, **kw)
-def fall(g, n, y1, w, a0=1.52, r0=.030, r1=.07, jag=.05, wave=0., sk=None, seed=0, zc=-.015, rows=2, th=.32, curl=0., flat=.62):
+    for a, e, w, *q in spec: b = q[0] if q else 0.; E_ = np.asarray(e, float) if len(e) == 3 and abs(e[1]) > .6 else hp(*e); d = a; y1 = .155; strand(g, [hp(crown[0] + (d - crown[0]) * .3, crown[1] + .004, .031), hp(d, .212, lift * 1.16), hp(d, y1, lift + b), (hp(d, .10, lift + b) + E_) / 2 + V3(S(d), 0, C_(d)) * b, E_], w, sk or chain, th=th, **kw)
+def fall(g, n, y1, w, a0=1.52, r0=.038, r1=.07, jag=.05, wave=0., sk=None, seed=0, zc=-.015, rows=2, th=.32, curl=0., flat=.62):
     """curtain of hair behind the head, down to height y1"""
     R = random.Random(seed)
     for r_ in range(rows):
         for k in range(n):
-            u = (k + .5 * (r_ % 2) + .25 - n / 2) / n * 2; a = math.pi + u * a0; y_e = y1 + jag * R.uniform(-.2, 1) + .03 * r_ + .03 * u * u; q = [hp(math.pi + (a - math.pi) * .55, .232, .022), hp(a, .190, r0 * 1.02 - .003 * r_), hp(a, .095, r0 - .004 * r_)]; Lh = max(.02, CH + .05 - y_e); m = max(3, int(Lh / .09)); ph = R.random() * TAU
+            u = (k + .5 * (r_ % 2) + .25 - n / 2) / n * 2; a = math.pi + u * a0; y_e = y1 + jag * R.uniform(-.2, 1) + .03 * r_ + .03 * u * u; q = [hp(math.pi + (a - math.pi) * .55, .238, .032), hp(a, .190, r0 * 1.02 - .003 * r_), hp(a, .095, r0 - .004 * r_)]; Lh = max(.02, CH + .05 - y_e); m = max(3, int(Lh / .09)); ph = R.random() * TAU
             for i in range(1, m + 1):
-                t = i / m; yy = CH + .05 - Lh * t; rad = .098 + r1 * min(1, t * Lh / .3) ** .8 - .012 * r_; wv = wave * S(t * Lh * 22 + ph) * min(1, t * 2); x = S(a) * (rad + wv) * (1 + .25 * t) + wave * .7 * C_(t * Lh * 19 + ph); z = zc + min(-.02, C_(a) * (rad + wv)) * (.9 + .35 * t * min(1, Lh / .3)) * (flat + .38) - (0 if yy > 1.40 else .02); q.append(V3(x, yy, z if abs(C_(a)) > .25 else z - .02))
-            q[-1] += V3(S(a), 0, C_(a)) * curl; strand(g, q, w * R.uniform(.85, 1.15), sk or chain, th=th, n=4 + len(q) + (6 if wave else 3))
+                t = i / m; yy = CH + .05 - Lh * t; rad = .098 + r1 * min(1, t * Lh / .3) ** .8 - .012 * r_; wv = wave * .8 * S(t * Lh * 17 + ph) * min(1, t * 2); x = S(a) * (rad + wv) * (1 + .25 * t) + wave * .7 * C_(t * Lh * 19 + ph); z = zc + min(-.02, C_(a) * (rad + wv)) * (.9 + .35 * t * min(1, Lh / .3)) * (flat + .38) - (0 if yy > 1.40 else .02); q.append(V3(x, yy, z if abs(C_(a)) > .25 else z - .02))
+            q[-1] += V3(S(a), 0, C_(a)) * curl; strand(g, q, w * ((1.30 if k % 3 else .8) if not wave else 1.05) * R.uniform(.9, 1.15), sk or chain, th=th, n=6 + len(q) + (20 if wave else 4), soft=.74 if not wave else .92, prof=(.55, .85, .95, 1., 1., 1., .98, .92, .76, .46, .02) if not wave else (.55, .85, .95, 1., 1., .95, .85, .70, .50, .26, .01))
 def side(g, L, w=.017, x=.082, z=.062, wave=0., n=2, a=1.08, sides=LR, curl=0.):
+    """locks that frame the face: out over the cheek, in at the jaw, flicked at the end"""
     for s, sg in sides:
-        for k in range(n): l = L * (1 - .22 * k); e = V3(sg * (x + curl), CH + .05 - l, z + .026 * min(1, l / .3) - .012 * k); strand(g, [hp(sg * a * .5, .230, .020), hp(sg * (a - .12 * k), .186, .029), hp(sg * (a + .06 - .16 * k), .100, .024), V3(sg * (x + .012 + wave), CH + .05 - l * .45, z + .010 - .010 * k), V3(sg * (x - wave * .8), CH + .05 - l * .78, z + .018 - .012 * k), e], w * (1 - .3 * k), sidew(s), th=.42, n=13)
+        for k in range(n + 1):
+            l = L * (1, .72, 1.12, .55)[k]; q = (1., .52, .72, .4)[k]; dz = (0, .014, -.026, .006)[k]; sw = .012 + .045 * min(l, .3) + wave; e = V3(sg * (x + curl + sw * (.55, -.2, .9, .2)[k]), CH + .06 - l, z + dz + .024 * min(1, l / .3))
+            strand(g, [hp(sg * (a - .1 * k) * .42, .238, .031), hp(sg * (a + (0, -.16, .22, -.2)[k]), .200, .043), hp(sg * (a + (.04, -.10, .26, -.1)[k]), .125, .037), V3(sg * (x + .016), CH + .06 - l * .30, z + .008 + dz), V3(sg * (x - sw * .35), CH + .06 - l * .62, z + .024 + dz), V3(sg * (x - sw * .25), CH + .06 - l * .84, z + .026 + dz), e], w * 1.42 * q, sidew(s), th=.42, n=16, prof=(.45, .85, 1., 1., .95, .86, .68, .40, .02))
 def tie(g, p, d, r, col='#ffffff', sk=None, kind=CLOTH):
     g.skin = sk or 'head'; g.torus(r, r * .30, col, p, M=look(d), seg=16, sides=6, kind=kind); g.torus(r * 1.02, r * .12, '#f0c66a', np.asarray(p, float) + norm(d) * r * .34, M=look(d), seg=16, sides=5, kind=METAL)
 def bow(g, p, d, s, col, sk, up=(0, 1, 0)):
@@ -44,16 +53,16 @@ def bow(g, p, d, s, col, sk, up=(0, 1, 0)):
         g.ball((0, 0, .010 * s / .05), (s * .17, s * .22, s * .16), dark(col, .92), 9, 7, kind=CLOTH)
 def tails(g, base, dirs, w, sk, th=.6, n=13):
     for e in dirs: strand(g, [base, *[np.asarray(base) + V3(*q) for q in e]], w, sk, th=th, n=n, up=(0, 0, 1) if sk is not chain else None, prof=(.35, .9, 1., .95, .8, .5, .02))
-FA = [(-1.12, -1.16, .088, .016), (-.86, -.98, .110, .019), (-.60, -.70, .118, .020), (-.36, -.40, .122, .020), (-.10, -.12, .104, .018), (.14, .10, .124, .019), (.38, .42, .120, .020), (.62, .72, .116, .020), (.88, .99, .106, .019), (1.12, 1.18, .086, .016), (-.24, -.27, .130, .011), (.26, .24, .128, .011), (.02, .015, .092, .009)]
-FB = [(.95, 1.15, .085, .018), (.70, .98, .105, .020), (.48, .78, .118, .021), (.30, .50, .126, .021), (.10, .22, .120, .021), (-.05, -.08, .112, .019), (-.20, -.38, .120, .020), (-.42, -.68, .112, .020), (-.70, -.95, .100, .019), (-.95, -1.15, .084, .017), (.18, .36, .134, .012), (-.12, -.22, .096, .010)]    # parted at the side
-FC = [(a, a, .121 - .004 * (i % 2), .0185) for i, a in enumerate(np.linspace(-.92, .92, 11))]                                                          # straight fringe
-FD = [(-.9, -1.12, .088, .018), (-.55, -.92, .100, .021), (-.25, -.62, .112, .022), (.0, -.30, .118, .022), (.2, .02, .096, .021), (.42, .30, .074, .022), (.62, .56, .058, .022), (.80, .82, .054, .021), (.98, 1.05, .062, .019), (.30, .14, .080, .012), (.52, .42, .050, .012)]    # sweeps over one eye
-FS = [(-1.0, -1.22, .110, .020), (-.72, -1.0, .118, .021), (-.42, -.70, .124, .021), (-.18, -.34, .108, .019), (.02, -.04, .128, .018), (.20, .34, .114, .020), (.46, .70, .124, .021), (.74, 1.0, .116, .021), (1.0, 1.22, .108, .020), (.10, .18, .098, .010), (-.30, -.50, .112, .010)]
+FA = [(.06, -.04, .090, .019), (-.12, -.34, .108, .027), (-.44, -.70, .090, .028), (-.76, -1.02, .056, .025), (-1.06, -1.22, .012, .021), (.26, .40, .112, .027), (.56, .80, .092, .028), (.86, 1.06, .052, .024), (1.10, 1.24, .010, .020), (-.02, .13, .100, .009), (-.26, -.18, .098, .009), (.42, .26, .104, .008), (-.62, -.52, .092, .008)]
+FB = [(.34, .66, .108, .030), (.08, .24, .112, .026), (.66, .96, .078, .028), (.92, 1.16, .036, .023), (-.10, -.14, .092, .021), (-.32, -.52, .106, .028), (-.62, -.88, .084, .028), (-.92, -1.16, .036, .023), (1.12, 1.26, .004, .019), (-1.12, -1.26, .004, .019), (.20, .46, .098, .010), (-.22, -.32, .100, .009), (.02, .06, .098, .008)]    # parted at the side
+FC = [(a, a * 1.04, .1120 - .004 * (i % 2) - .012 * abs(a), .0225) for i, a in enumerate(np.linspace(-.92, .92, 8))] + [(-1.10, -1.20, .020, .018), (1.10, 1.20, .020, .018), (.06, .02, .100, .008), (-.42, -.50, .098, .008), (.52, .58, .098, .008)]    # straight fringe
+FD = [(-.88, -1.12, .052, .025), (-.52, -.88, .088, .028), (-.18, -.56, .106, .029), (.06, -.24, .112, .028), (.28, .06, .090, .026), (.50, .36, .062, .027), (.72, .66, .042, .027), (.94, .94, .034, .023), (1.10, 1.18, .012, .019), (.36, .22, .070, .010), (.60, .52, .038, .009), (-.10, -.36, .098, .009)]    # sweeps over one eye
+FS = [(-.03, -.14, .094, .023), (.20, .36, .108, .026), (-.34, -.60, .108, .028), (.50, .78, .100, .029), (-.70, -1.0, .078, .027), (.82, 1.06, .070, .026), (-1.04, -1.24, .034, .022), (1.08, 1.26, .030, .021), (.08, .14, .098, .010), (-.24, -.40, .094, .010), (.36, .52, .098, .009)]
 def short(g, R, n=26, L=.05, y0=.03, y1=.17, flick=.03, w=.021, a0=1.15, up=0.):
-    for k in range(n): f = (k + .5) / n; a = math.pi + (2 * ((k * .618) % 1) - 1) * (math.pi - a0); y = y0 + (y1 - y0) * f; o = flick * R.uniform(.5, 1.4); d = V3(S(a), 0, C_(a)); e = hp(a + R.uniform(-.12, .12), y, .020) + d * o + V3(0, -L * .35 * (1 - f) + up * f * L, 0); strand(g, [hp(math.pi + (a - math.pi) * .4, .238, .020), hp(a, min(.222, y + .10), .028), hp(a, y + .045, .034), e], w * R.uniform(.85, 1.2), th=.40, n=9)
+    for k in range(n): f = (k + .5) / n; a = math.pi + (2 * ((k * .618) % 1) - 1) * (math.pi - a0); y = y0 + (y1 - y0) * f; o = flick * R.uniform(.5, 1.4); d = V3(S(a), 0, C_(a)); e = hp(a + R.uniform(-.12, .12), y, .020) + d * o + V3(0, -L * .35 * (1 - f) + up * f * L, 0); strand(g, [hp(math.pi + (a - math.pi) * .4, .238, .020), hp(a, min(.222, y + .10), .037), hp(a, y + .045, .042), e], w * 1.25 * R.uniform(.85, 1.2), th=.42, n=13)
 def style(g, i):
     R = random.Random(i + 3)
-    if i == 0: cap(g); fringe(g, FA); side(g, .27, wave=.004); fall(g, 9, .86, .030, r1=.045, jag=.10, seed=1, curl=.02); strand(g, [hp(.2, .244, .0), V3(.02, CH + .315, .03), V3(.055, CH + .325, .045), V3(.085, CH + .292, .055)], .007)                          # long
+    if i == 0: cap(g); fringe(g, FA); side(g, .27, wave=.004); fall(g, 9, .86, .030, r1=.045, jag=.10, seed=1, curl=.02); strand(g, [hp(.2, .244, .02), V3(.012, CH + .312, .012), V3(.040, CH + .326, .024), V3(.070, CH + .300, .036)], .010, th=.5)                          # long
     if i == 1: cap(g, nape=.05); fringe(g, FS); side(g, .10, .017, .088, .045, n=2); short(g, R, 34, flick=.030)                                                   # wild short
     if i == 2:                                                                                                                                                 # twin tails
         cap(g); fringe(g, FC); side(g, .16); flow(g, [(a, (sg * 1.75, .185, .030), .026) for sg in (-1, 1) for a in (sg * 1.3, sg * 1.7, sg * 2.1)], sk='head'); flow(g, [(a, (sg * 1.9, .17, .028), .028) for sg in (-1, 1) for a in (sg * 2.5, sg * 2.8, sg * 3.05)], sk='head')

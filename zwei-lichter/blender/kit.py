@@ -240,7 +240,7 @@ class Geo:
                         if hit is not None: h += 1 - hit / dist * .6
                     cache[key] = h / rays
                 occ[i] = cache[key]
-            m = 1 - ao * np.clip(occ * 1.25, 0, 1); C = C * np.stack([m, m ** 1.12, m ** .92], 1)
+            m = 1 - ao * np.where((K == SKIN / 8.) | (K == 1.), .45, 1.) * np.clip(occ * 1.25, 0, 1); C = C * np.stack([m, m ** 1.12, m ** .92], 1)
         out = dict(U2=np.concatenate([p['U2'] for p in s.parts]), TL=np.concatenate([p['TL'] for p in s.parts]), name=s.name, H=np.concatenate([p['H'] for p in s.parts]), V=V, N=N, T=T, C=np.clip(C, 0, 1), UV=np.stack([K, P], 1))
         if bones is not None:
             idx = {b[0]: i for i, b in enumerate(bones)}; heads = {b[0]: np.asarray(b[2], float) for b in bones}; kids = {}
