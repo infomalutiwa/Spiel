@@ -219,6 +219,9 @@ const HC := ["#f2b0c0", "#f6d98a", "#8a5a3c", "#3a2f3a", "#e8edf5", "#c0503a", "
 const HN := ["Lang", "Wild", "Zwei Zöpfe", "Pferdeschwanz", "Bob", "Zwei Knoten", "Flechtzopf", "Stacheln", "Lange Wellen", "Seitenpony", "Glatt", "Tiefer Zopf", "Wolfsschnitt", "Korkenzieher", "Locken", "Schulterzopf"]
 func _look() -> Control:
 	var s: Dictionary = G().sv; var v := col([], 8)
+	if s.look.has("scan"):
+		v.add_child(lab("%s trägt ein festes Aussehen." % Rise.HEROES[s.hero][0], 20, INK, true)); v.add_child(lab("Frisur, Farben und Kleidung kannst du bei allen anderen Helden frei mischen.", 16, Color(INK, .8), false, 420))
+		v.add_child(but("Helden ansehen", func(): tab = "hero"; refresh(), false)); return row([preview(300), ex(v)], 20)
 	var sw := func(k: String, L: Array):
 		var r := grid(8); for c in L: r.add_child(tile(_dot(Color(c)), s.look.get(k, "") == c, func(): s.look[k] = c; _pvup(); refresh(), 44))
 		return r

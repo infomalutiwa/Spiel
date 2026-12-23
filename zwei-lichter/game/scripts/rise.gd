@@ -2,6 +2,7 @@ class_name Rise
 # character growth: named heroes, ascension stages, ability levels, constellations, and the light that shows them
 # hero: name, title, style, cut, element, favourite weapon, look, passive stats, text
 const HEROES := {
+	"ilvy": ["Ilvy", "Das Morgenlicht", "stern", 0, "frost", "schwert", {"hair": 0, "hc": "#f0dcc0", "ec": "#d8a040", "eyes": 0, "body": 0, "sc": "#fff1e8", "scan": "ilvy"}, {"hp": .08, "crit": .04}, "+8 % Leben und +4 % Krit-Chance"],
 	"liora": ["Liora", "Die Gärtnerin der Lüfte", "bluete", 0, "wurzel", "bogen", {"hair": 0, "hc": "#f2b0c0", "ec": "#4fae7a", "eyes": 0, "body": 0, "sc": "#fff1e8"}, {"leech": .012}, "Waffentreffer heilen sie ein wenig"],
 	"tamo": ["Tamo", "Der Rankenläufer", "bluete", 1, "wurzel", "speer", {"hair": 1, "hc": "#a8683a", "ec": "#6ac07a", "eyes": 1, "body": 1, "sc": "#f6dcc6"}, {"hp": .15}, "+15 % Leben"],
 	"eirwen": ["Eirwen", "Königin des ersten Schnees", "frost", 0, "frost", "stab", {"hair": 10, "hc": "#dfeaff", "ec": "#5aa7ff", "eyes": 1, "body": 0, "sc": "#fff1e8"}, {"skill": .15}, "+15 % Schaden mit Fähigkeiten"],
@@ -22,7 +23,7 @@ const HEROES := {
 	"astor": ["Astor", "Hüter der Himmelskarte", "stern", 1, "frost", "sense", {"hair": 14, "hc": "#f0ecf8", "ec": "#c08aff", "eyes": 1, "body": 1, "sc": "#ecc6ac"}, {"critd": .25}, "+25 % Krit-Schaden"],
 	"vesper": ["Vesper", "Die letzte Laterne", "nebel", 0, "sturm", "sense", {"hair": 15, "hc": "#4a3a70", "ec": "#ff5f7f", "eyes": 2, "body": 0, "sc": "#fff1e8"}, {"giant": .20}, "+20 % gegen Elite und Bosse"],
 	"nox": ["Nox", "Der Nebelgänger", "nebel", 1, "wurzel", "doppelklingen", {"hair": 12, "hc": "#3a3560", "ec": "#ff4a6a", "eyes": 2, "body": 1, "sc": "#f6dcc6"}, {"echo": .10}, "Hiebe treffen manchmal doppelt"]}
-const FREE := ["liora", "lenn", "kaya", "raik"]
+const FREE := ["liora", "lenn", "kaya", "raik", "ilvy"]
 # ascension: level needed, materials, title, what the player sees
 const STAGE := [
 	[4, {"kern": 1, "e0": 6, "staub": 150}, "Erwachen", "Ein Lichtsplitter begleitet dich"],
@@ -52,7 +53,8 @@ static func cap(sv: Dictionary) -> int: return mini(MAXL, 4 + int(sv.asc))
 static func price(n: int) -> Dictionary: return {"staub": int(50 * pow(n, 1.7)), "e%d" % (n - 1): 3 + n}.merged({"kern": n - 4} if n >= 5 else {})
 static func owned(sv: Dictionary, k: String) -> bool: return k in FREE or (HEROES[k][2] + str(HEROES[k][3])) in sv.outfits and (HEROES[k][2] != "bluete" or k == "tamo")
 static func wear(sv: Dictionary, k: String) -> void:       # become this hero
-	var h: Array = HEROES[k]; sv.hero = k; sv.el = h[4]; sv.look.merge(h[6], true); sv.look.theme = h[2]; sv.look.cut = h[3]; sv.look.erase("hc2"); var o: String = h[2] + str(h[3]); if o not in sv.outfits: sv.outfits.append(o)
+	var h: Array = HEROES[k]; sv.hero = k; sv.el = h[4]; sv.look.erase("scan"); sv.look.merge(h[6], true); if h[6].has("scan"): return
+	sv.look.theme = h[2]; sv.look.cut = h[3]; sv.look.erase("hc2"); var o: String = h[2] + str(h[3]); if o not in sv.outfits: sv.outfits.append(o)
 static func add(S: Dictionary, d: Dictionary) -> void:
 	for k in d:
 		if k == "dmg": S.dmg *= 1 + d[k]

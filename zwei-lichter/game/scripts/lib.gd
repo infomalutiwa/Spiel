@@ -21,6 +21,8 @@ static func hero() -> ShaderMaterial:                     # characters: painted 
 	var m := ShaderMaterial.new(); m.shader = hshader; m.set_shader_parameter("pats", load("res://assets/fig/pats.png")); m.set_shader_parameter("face_tex", load("res://assets/fig/face.png"))
 	if not lowq: var o := ShaderMaterial.new(); o.shader = hline; m.next_pass = o
 	return m
+static func scan(n: String, part: String) -> ShaderMaterial: # sculpted character: own textures
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/scan.gdshader"); m.set_shader_parameter("alb", load("res://assets/scan/%s_%s.webp" % [n, part])); m.set_shader_parameter("nor", load("res://assets/scan/%s_%s_n.webp" % [n, part])); m.set_shader_parameter("face", 1.0 if part == "face" else 0.0); return m
 static func shared() -> ShaderMaterial:
 	if not _shared: _shared = toon(Color.WHITE, 1.0, false)
 	return _shared

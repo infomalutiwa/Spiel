@@ -43,3 +43,4 @@ Der Server liefert das Spiel aus und verbindet zwei Spieler über einen Code mit
 - `game/scripts/sim.gd` spielt automatisch: `godot --headless --path game --fixed-fps 24 -- sim=levels from=1 to=6` (auch `sim=attacks`, `casts`, `weapons`, `rise`, `coop`)
 - Figuren: `blender/figure.py` (Körper), `hairs.py`, `tailor.py` + `outfits.py` (Kleidung), `paint.mjs` (Gesicht und Muster); Helden und Aufstieg stehen in `game/scripts/rise.gd`
 - `game/test/heroicons.gd` rendert die Heldenporträts neu
+- Fertige 3D-Figuren ohne Knochen: `blender/scan/run.sh modell.glb arbeitsordner name` macht daraus eine Spielfigur (Beispiel: Ilvy); Gelenkpunkte und Farben müssen je Modell neu eingemessen werden
