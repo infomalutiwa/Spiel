@@ -3,11 +3,22 @@ import { cellOf, ENEMIES, FIRST_WAVE_AT, MAPS } from '@talwacht/shared';
 import { createGame, newStructure, terrainOf } from './state';
 import { planWave } from './commander';
 import { callWave, wavesTick } from './waves';
+import { spawnEnemy } from './movement';
 import { applyCommand } from './commands';
 import './waves';
 
 const fresh = () => createGame('gruental', 'normal', 7, [], []);
 const cost = (g: { type: keyof typeof ENEMIES; n: number }) => ENEMIES[g.type].budget * g.n;
+
+describe('warlord', () => {
+  it('calls his guard only once, however far he walks', () => {
+    const s = fresh();
+    const b = spawnEnemy(s, 'warlord', 150, 300, 0, 1);
+    b.hp = b.maxHp * 0.4;
+    wavesTick(s, 0.05); b.charge = 5; wavesTick(s, 0.05); wavesTick(s, 0.05);
+    expect(s.units.filter(u => u.type === 'e_soldier').length).toBe(12);
+  });
+});
 
 describe('commander', () => {
   it('wave 1 is only raiders on the middle lane', () => {

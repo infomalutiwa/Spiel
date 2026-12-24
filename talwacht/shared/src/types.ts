@@ -56,6 +56,8 @@ export interface Unit {
   formation: number;
   /** distance run since the last blow (cavalry charge) */
   charge: number;
+  /** the warlord has already summoned his guard */
+  called?: boolean;
   /** enemies: wave group; players: unused */
   group: number;
   /** behaviour sub-state for specials (climbing, digging, docking …) and its timer */

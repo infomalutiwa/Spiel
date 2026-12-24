@@ -1,4 +1,4 @@
-import { MAPS, UNIT_DEFS, isFixedType, isStructureType, isTrapType, type GameState, type Unit } from '@burgwacht/shared';
+import { branchOf, MAPS, UNIT_DEFS, isFixedType, isStructureType, isTrapType, type GameState, type Unit } from '@burgwacht/shared';
 import { castleOf, rand } from './state';
 import { gridOf } from './grid';
 
@@ -11,7 +11,7 @@ export function moveToward(u: Unit, gx: number, gy: number, dt: number, speedMul
   const def = UNIT_DEFS[u.type];
   const dx = gx - u.x, dy = gy - u.y;
   const d = Math.hypot(dx, dy);
-  const step = def.speed * SPEED_SCALE * speedMul * dt;
+  const step = def.speed * SPEED_SCALE * speedMul * (branchOf(u.type, u.branch) === 'flank' ? 1.25 : 1) * dt;
   u.anim = 1;
   u.charge = Math.min(CHARGE_CAP, u.charge + Math.min(d, step)); // running up counts toward a cavalry charge
   if (d <= Math.max(step, 0.05)) {

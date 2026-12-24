@@ -9,7 +9,7 @@ self.addEventListener('fetch', e => {
   if (r.method !== 'GET' || u.origin !== location.origin || u.pathname === '/healthz' || r.headers.has('range')) return;
   // pages: always try the network first so a new version shows up right away
   if (r.mode === 'navigate') {
-    e.respondWith(fetch(r).then(res => { const c = res.clone(); caches.open(CACHE).then(x => x.put('/', c)); return res; }).catch(() => caches.match('/')));
+    e.respondWith(fetch(r).then(res => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then(x => x.put('/', c)); } return res; }).catch(() => caches.match('/')));
     return;
   }
   // everything else: serve from cache instantly, refresh in the background

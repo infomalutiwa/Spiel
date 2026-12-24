@@ -35,14 +35,14 @@ export const TECH: Record<TroopType, [BranchDef, BranchDef]> = {
   ],
   mage: [
     { id: 'chain', name: 'Kettenblitz', blurb: 'Der Zauber springt auf bis zu drei weitere Gegner außerhalb des Radius über.' },
-    { id: 'frost', name: 'Frost', blurb: 'Getroffene sind 3 Sekunden lang halb so schnell und schlagen langsamer zu.' },
+    { id: 'frost', name: 'Frost', blurb: 'Getroffene sind 3 Sekunden lang 40 % langsamer und schlagen langsamer zu.' },
   ],
   healer: [
     { id: 'aura', name: 'Heilaura', blurb: 'Alle Verbündeten im Umkreis regenerieren ständig; stärkerer Einzelheilzauber.' },
     { id: 'revive', name: 'Wiederbelebung', blurb: 'Gefallene Kameraden stehen mit 45 % Gesundheit wieder auf (alle 18 Sekunden).' },
   ],
   crossbowman: [
-    { id: 'salvo', name: 'Salve', blurb: 'Feuert zwei Bolzen kurz nacheinander (schneller nachgeladen).' },
+    { id: 'salvo', name: 'Salve', blurb: 'Feuert zwei Bolzen kurz nacheinander, lädt dafür etwas langsamer nach.' },
     { id: 'sniper', name: 'Scharfschütze', blurb: '+40 % Reichweite, durchschlägt Rüstung fast vollständig, bevorzugt Anführer.' },
   ],
   catapult: [

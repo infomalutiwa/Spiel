@@ -143,7 +143,7 @@ export function orderSquads(s: GameState, p: PlayerId, cmd: Extract<Command, { c
       continue;
     }
     if (cmd.target && unitById(s, cmd.target)?.side === 'e') { setOrder(s, q, 'attack', cmd.x, cmd.y, { target: cmd.target }); continue; }
-    setOrder(s, q, 'move', +cmd.x || c.x, +cmd.y || c.y);
+    setOrder(s, q, 'move', cmd.x ?? c.x, cmd.y ?? c.y);
   }
   return OK;
 }

@@ -3,7 +3,7 @@ import type { TroopType } from '../types';
 /**
  * The whole economy in one place. Every player has their OWN purse: gold, stone and gems are never shared.
  *
- *  gold   – buys squads, repairs, wall upgrades. Comes from kills (80 % of the enemy's value) and every cleared wave.
+ *  gold   – buys squads, repairs, wall upgrades. Comes from kills (60 % of the enemy's value) and every cleared wave.
  *  stone  – catapult ammunition (a shot costs STONE_PER_SHOT). Comes from every cleared wave; gold can be traded for more.
  *  gems   – rare. Pay for troop upgrades (level 2 / 3 + branch) and the higher barracks levels. A few per wave,
  *           more for boss waves, so every upgrade is a decision.

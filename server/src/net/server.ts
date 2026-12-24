@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { extname, join, normalize } from 'node:path';
+import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { ClientMsg, PlayerId } from '@burgwacht/shared';
@@ -11,16 +11,16 @@ import { RoomRegistry, type Room } from './room';
 const PORT = Number(process.env.PORT ?? 2567);
 const DIST = join(fileURLToPath(new URL('.', import.meta.url)), '../../../client/dist');
 const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json',
   '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.svg': 'image/svg+xml', '.bin': 'application/octet-stream', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg',
+  '.svg': 'image/svg+xml', '.bin': 'application/octet-stream', '.wasm': 'application/wasm', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.gltf', '.bin', '.glb', '.svg', '.wasm']);
 const gzCache = new Map<string, { key: string; z: Buffer }>();
 const send = (req: IncomingMessage, res: ServerResponse, file: string, data: Buffer, type: string) => {
   const gz = COMPRESSIBLE.has(extname(file)) && data.length > 1024 && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''));
-  const headers: Record<string, string> = { 'content-type': type, 'cache-control': file.includes('/assets/') && !file.endsWith('index.html') ? 'public, max-age=3600' : 'no-cache' };
+  const headers: Record<string, string> = { 'content-type': type, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "frame-ancestors 'none'", 'cache-control': file.includes('/assets/') && !file.endsWith('index.html') ? 'public, max-age=3600' : 'no-cache' };
   if (!gz) { res.writeHead(200, headers); return res.end(data); }
   const key = createHash('sha1').update(data).digest('hex'); // content fingerprint: a rebuild never serves stale bytes (hashed asset names keep the length equal!)
   let z = gzCache.get(file)?.z;
@@ -30,12 +30,14 @@ const send = (req: IncomingMessage, res: ServerResponse, file: string, data: Buf
 };
 
 const http = createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', 'http://x');
+  let url: URL, path: string;
+  try { url = new URL(req.url ?? '/', 'http://x'); path = decodeURIComponent(url.pathname); if (path.includes('\0')) throw new Error('nul'); }
+  catch { res.writeHead(400); return res.end('bad request'); } // "GET //" or "/%" must not take the server down
   if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
-  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '');
+  const rel = normalize(path).replace(/^(\.\.[/\\])+/, '');
   const file = join(DIST, rel === '/' || rel === '\\' ? 'index.html' : rel);
   try {
-    if (!file.startsWith(DIST)) throw new Error('outside');
+    if (!file.startsWith(DIST + sep)) throw new Error('outside');
     const data = await readFile(file);
     send(req, res, file, data, MIME[extname(file)] ?? 'application/octet-stream');
   } catch {
@@ -81,6 +83,7 @@ const mayCreate = (ip: string) => {
 wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? '?').split(',')[0].trim();
   let seat: { room: Room; you: PlayerId } | null = null;
+  let misses = 0, sec = 0, count = 0;
   alive.add(ws);
   ws.on('pong', () => alive.add(ws));
   const err = (reason: string) => { try { ws.send(JSON.stringify({ t: 'error', reason })); } catch { /* closed */ } };
@@ -88,6 +91,9 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
   ws.on('message', data => {
     try {
       alive.add(ws);
+      const now = Date.now();
+      if (now - sec > 1000) { sec = now; count = 0; }
+      if (++count > 100) return; // no player sends that much
       const raw = data.toString();
       if (seat) return seat.room.handle(seat.you, raw);
       let msg: ClientMsg;
@@ -100,7 +106,7 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
         if (!room) return err('server_full');
       } else if (msg.t === 'join') {
         room = typeof msg.code === 'string' ? rooms.get(msg.code) : undefined;
-        if (!room) return err('room_not_found');
+        if (!room) { err('room_not_found'); if (++misses >= 10) ws.close(); return; } // no guessing of codes
       } else return err('bad_message');
       const res = room.join(ws, msg.t === 'join' && typeof msg.token === 'string' ? msg.token : undefined);
       if ('error' in res) return err(res.error);

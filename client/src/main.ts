@@ -34,6 +34,7 @@ let last = performance.now();
 let lobbyAngle = 0;
 
 function loop(now: number) {
+  requestAnimationFrame(loop); // first, so one bad frame never freezes the game
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   if (conn && controls) {
@@ -59,7 +60,6 @@ function loop(now: number) {
     world.yaw = 0.9 + Math.sin(lobbyAngle * 0.7) * 0.3;
     world.frame(dt, { x: 0, z: 0 }, 0);
   }
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 

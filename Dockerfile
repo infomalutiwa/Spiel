@@ -25,4 +25,5 @@ RUN npm ci --workspace @talwacht/server --workspace @talwacht/shared --include-w
 COPY --from=build /app/talwacht/client/dist talwacht/client/dist
 ENV PORT=8080
 EXPOSE 8080
-CMD ["npx", "tsx", "talwacht/server/src/net/server.ts"]
+USER node
+CMD ["node_modules/.bin/tsx", "talwacht/server/src/net/server.ts"]

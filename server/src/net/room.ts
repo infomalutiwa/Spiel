@@ -1,3 +1,4 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   DEFAULT_MAP, MAPS, PROTOCOL_VERSION, WAVES, toWire, type ClientMsg, type PlayerId, type ServerMsg, type Snapshot,
 } from '@burgwacht/shared';
@@ -117,7 +118,7 @@ export class Room {
   get wasFull() { return this.everFull; }
 }
 
-const token = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const token = () => randomUUID();
 
 export const MAX_ROOMS = 200;
 
@@ -130,7 +131,7 @@ export class RoomRegistry {
     this.sweep();
     if (this.rooms.size >= MAX_ROOMS) return null;
     let code: string;
-    do { code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join(''); }
+    do { code = Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join(''); }
     while (this.rooms.has(code));
     const room = new Room(code, undefined, mapId, endless);
     room.start();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildTerrain, MAPS, DEFAULT_MAP, STRUCTURES, type Snapshot, type StructSnap, type Terrain } from '@talwacht/shared';
+import { buildTerrain, MAPS, DEFAULT_MAP, STRUCTURES, UNLOCKS, type Snapshot, type StructSnap, type Terrain } from '@talwacht/shared';
 import { initViewport } from './viewport';
 import { World } from './render/scene';
 import { buildTerrainMesh, buildWater } from './render/terrain';
@@ -12,7 +12,7 @@ import { loadWallKit } from './render/castlekit';
 const kitReady = loadWallKit();
 import { Connection, interpolation } from './net/connection';
 import { Controls } from './input/controls';
-import { Hud, reasonText } from './ui/hud';
+import { esc, Hud, reasonText } from './ui/hud';
 import { showLobby } from './ui/lobby';
 import { clearRound, loadMeta, recordResult, storeRound, unlocks } from './ui/meta';
 import { audio } from './audio';
@@ -56,6 +56,7 @@ const INTERP = 110;
 let last = performance.now(), miniT = 0, lobbyA = 0, sceneryKey = -1;
 
 function loop(now: number) {
+  requestAnimationFrame(loop); // first, so one bad frame never freezes the game
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const sh = (water?.material as THREE.Material | undefined)?.userData.shader as { uniforms: { time: { value: number } } } | undefined;
   if (sh) sh.uniforms.time.value += dt;
@@ -78,7 +79,6 @@ function loop(now: number) {
     world.dist = 230; world.yaw = Math.sin(lobbyA * 0.6) * 0.35;
   }
   world.render();
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 
@@ -101,14 +101,14 @@ async function enter(conn: Connection) {
   };
   const keep = MAPS[conn.mapId].keep;
   world.target.set(keep.x, 0, keep.y - 60); world.dist = 190; world.yaw = 0;
-  hud.onMenu = () => menu(conn);
-  hud.onEnd = s => endScreen(s, conn);
+  hud.onMenu = () => menu(game!.conn);
+  hud.onEnd = s => endScreen(s, game!.conn);
   wire(conn);
 }
 
 function wire(conn: Connection) {
   const g = game!;
-  g.conn = conn; g.ctl.setConnection(conn);
+  g.conn = conn; g.ctl.setConnection(conn); g.hud.setConnection(conn);
   if (document.hidden) conn.send({ t: 'vis', hidden: true });
   conn.onSnapshot = (s: Snapshot) => {
     g.hud.update(s);
@@ -161,14 +161,14 @@ function endScreen(s: Snapshot, conn: Connection) {
   audio.play(r.won ? 'win' : 'lose');
   const top = Object.entries(r.dmgBy).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const NAME: Record<string, string> = { Feuer: '🔥 Feuer', Sturz: 'Stürze' };
-  const label = (k: string) => NAME[k] ?? (STRUCTURES[k as keyof typeof STRUCTURES] ? `${STRUCTURES[k as keyof typeof STRUCTURES].icon} ${STRUCTURES[k as keyof typeof STRUCTURES].name}` : k);
+  const label = (k: string) => NAME[k] ?? (Object.hasOwn(STRUCTURES, k) ? `${STRUCTURES[k as keyof typeof STRUCTURES].icon} ${STRUCTURES[k as keyof typeof STRUCTURES].name}` : k);
   const el = document.createElement('div');
   el.id = 'end';
   el.innerHTML = `<div class="panel card"><h1>${r.won ? '🏆 Das Tal ist gehalten!' : '💀 Der Bergfried ist gefallen'}</h1>
     <div class="bigstars">${'★'.repeat(r.stars)}${'☆'.repeat(3 - r.stars)}</div>
     <p>Welle ${r.wave} von ${s.waveCount} · ${r.kills} Gegner besiegt · Bergfried nie unter ${Math.round(r.keepMinFrac * 100)} %</p>
-    <div class="dmg">${top.map(([k, v]) => `<div><span>${label(k)}</span><b>${Math.round(v)}</b></div>`).join('')}</div>
-    ${fresh.length ? `<p class="new">Neu freigeschaltet: ${fresh.join(', ')}</p>` : ''}
+    <div class="dmg">${top.map(([k, v]) => `<div><span>${esc(label(k))}</span><b>${Math.round(v)}</b></div>`).join('')}</div>
+    ${fresh.length ? `<p class="new">Neu freigeschaltet: ${esc(fresh.map(id => UNLOCKS.find(u => u.id === id)?.name ?? id).join(', '))}</p>` : ''}
     <button class="btn gold big" id="again">Zur Lobby</button></div>`;
   document.getElementById('ui')!.appendChild(el);
   el.querySelector('#again')!.addEventListener('click', () => { conn.onClose = () => {}; conn.close(); location.href = location.pathname; });

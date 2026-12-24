@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromWire, type ServerMsg } from '@talwacht/shared';
+import { fromWire, MAPS, type ServerMsg } from '@talwacht/shared';
 import { Room, type Socket } from './room';
 import { createGame, serialize } from '../sim/index';
 
@@ -64,6 +64,31 @@ describe('room', () => {
 
   it('refuses a broken save with a reason', () => {
     expect(Room.create('ABCH', { ...opts, save: '{"broken":true}' })).toEqual({ error: 'save_invalid' });
+  });
+
+  it('refuses manipulated saves instead of running or crashing on them', () => {
+    const good = JSON.parse(serialize(createGame('gruental', 'normal', 5, [], [])));
+    const bad = (f: (s: typeof good) => void) => { const s = structuredClone(good); f(s); return Room.create('ABCH', { ...opts, save: JSON.stringify(s) }); };
+    for (const f of [
+      (s: typeof good) => { s.mapId = 'constructor'; }, (s: typeof good) => { s.diff = 'toString'; }, (s: typeof good) => { s.structs[0].kind = '<img src=x>'; },
+      (s: typeof good) => { s.structs[0].w = 1e9; }, (s: typeof good) => { s.units = [{ type: 'nix', x: 1, y: 1 }]; }, (s: typeof good) => { s.units = [null]; },
+      (s: typeof good) => { s.phase = 'won'; }, (s: typeof good) => { s.shells = [{}]; s.formations = [{}]; }, (s: typeof good) => { s.dmgBy = { a: { b: 'x'.repeat(999) } }; },
+    ]) expect(bad(f)).toEqual({ error: 'save_invalid' });
+    expect('error' in bad(() => {})).toBe(false);
+  });
+
+  it('keeps positions on the map and drops unknown previews', () => {
+    const r = Room.create('ABCK', opts) as Room;
+    r.join(new FakeSocket()); r.join(new FakeSocket());
+    const q = r.state.squads.find(x => x.owner === 0)!;
+    r.handle(0, `{"t":"cmd","cmd":{"c":"order","squads":[${q.id}],"x":1e999,"y":5}}`);
+    expect(Number.isFinite(q.order.x)).toBe(true);
+    r.handle(0, JSON.stringify({ t: 'cmd', cmd: { c: 'order', squads: [q.id], x: 1e9, y: -1e9 } }));
+    expect(q.order.x).toBeLessThanOrEqual(MAPS.gruental.w); expect(q.order.y).toBe(0);
+    r.handle(0, JSON.stringify({ t: 'cmd', cmd: { c: 'preview', kind: 'constructor', cells: [[1, 1]] } }));
+    expect(r.state.previews[0]).toBeNull();
+    r.handle(0, JSON.stringify({ t: 'cmd', cmd: { c: 'preview', kind: 'wall', cells: [[1, 1]] } }));
+    expect(r.state.previews[0]?.kind).toBe('wall');
   });
 
   it('sends a save to both players when a wave starts', () => {

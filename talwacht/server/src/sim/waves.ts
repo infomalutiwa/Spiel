@@ -69,8 +69,8 @@ function bossTick(s: GameState) {
   for (const b of s.units) {
     if (b.type !== 'warlord' || b.hp <= 0) continue;
     for (const u of nearby(s, b.x, b.y, 20, near)) if (u.side === 'e' && u !== b && u.slow <= 0) { u.slow = -0.25; u.slowT = 0.3; }
-    if (b.hp < b.maxHp * 0.5 && b.charge >= 0) {
-      b.charge = -1; // once
+    if (b.hp < b.maxHp * 0.5 && !b.called) {
+      b.called = true; // once (`charge` keeps growing while he walks)
       for (let i = 0; i < 12; i++) {
         const e = spawnEnemy(s, 'e_soldier', b.x + (i % 4 - 1.5) * 2, b.y - 6 - Math.floor(i / 4) * 2, 0, b.group);
         s.groups.find(g => g.id === b.group)?.members.push(e.id);

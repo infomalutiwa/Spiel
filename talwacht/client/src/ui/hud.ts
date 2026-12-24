@@ -7,7 +7,7 @@ import type { Controls } from '../input/controls';
 import type { World } from '../render/scene';
 
 const ICON: Record<keyof Res, string> = { wood: '🪵', stone: '🪨', food: '🌾', gold: '🪙' };
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 export const costText = (c: Partial<Res>) => RES_KEYS.filter(k => (c[k] ?? 0) > 0).map(k => `${ICON[k]}${Math.ceil(c[k]!)}`).join(' ') || 'gratis';
 const fmt = (n: number) => (n >= 10000 ? `${(n / 1000).toFixed(0)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${Math.floor(n)}`);
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -73,6 +73,9 @@ export class Hud {
     ctl.onToast = (m, w) => this.toast(m, w);
     this.renderBuild();
   }
+
+  /** after a reconnect: buttons must talk to the new connection */
+  setConnection(conn: Connection) { this.conn = conn; this.sideKey = ''; }
 
   toast(text: string, warn = false) {
     const t = document.createElement('div');

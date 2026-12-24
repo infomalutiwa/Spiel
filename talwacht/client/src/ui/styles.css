@@ -1,3 +1,9 @@
+/* Fonts from our own server (SIL Open Font License, see assets/fonts) */
+@font-face { font-family: 'Cinzel'; font-weight: 600; font-display: swap; src: url('/assets/fonts/cinzel-600.woff2') format('woff2'); }
+@font-face { font-family: 'Cinzel'; font-weight: 800; font-display: swap; src: url('/assets/fonts/cinzel-800.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 600; font-display: swap; src: url('/assets/fonts/nunito-600.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 700; font-display: swap; src: url('/assets/fonts/nunito-700.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 800; font-display: swap; src: url('/assets/fonts/nunito-800.woff2') format('woff2'); }
 :root {
   --wood: #2a1f15; --wood2: #3b2c1f; --wood3: #4b3826; --gold: #c9a35a; --gold2: #ffe39a; --ink: #fff8ea; --dim: #d8c8a8;
   --p0: #4a94d9; --p1: #ee7f9b; --red: #c2453c; --green: #7bd36a; --sky: #7fd3ff;

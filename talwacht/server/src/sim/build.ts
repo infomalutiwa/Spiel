@@ -56,11 +56,15 @@ function isLocked(s: GameState, kind: StructId) {
   return !!u && !s.unlocks.includes(u);
 }
 
+/** 1 to 80 pairs of whole numbers */
+export const isCells = (c: unknown): c is [number, number][] => Array.isArray(c) && c.length > 0 && c.length <= 80
+  && c.every(p => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]));
+
 export function build(s: GameState, p: PlayerId, kind: StructId, cells: [number, number][]): Result {
+  if (typeof kind !== 'string' || !Object.hasOwn(STRUCTURES, kind) || kind === 'keep') return fail('bad_kind');
   const d = STRUCTURES[kind];
-  if (!d || kind === 'keep') return fail('bad_kind');
   if (isLocked(s, kind)) return fail('locked');
-  if (!Array.isArray(cells) || !cells.length || cells.length > 80) return fail('bad_cells');
+  if (!isCells(cells)) return fail('bad_cells');
 
   if (kind === 'pitch') {
     const host = structAtCell(s, cells[0][0], cells[0][1]);

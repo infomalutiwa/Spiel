@@ -1,3 +1,10 @@
+/* Fonts from our own server (SIL Open Font License, see assets/fonts) */
+@font-face { font-family: 'Baloo 2'; font-weight: 500; font-display: swap; src: url('/assets/fonts/baloo-2-500.woff2') format('woff2'); }
+@font-face { font-family: 'Baloo 2'; font-weight: 700; font-display: swap; src: url('/assets/fonts/baloo-2-700.woff2') format('woff2'); }
+@font-face { font-family: 'Baloo 2'; font-weight: 800; font-display: swap; src: url('/assets/fonts/baloo-2-800.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 500; font-display: swap; src: url('/assets/fonts/nunito-500.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 700; font-display: swap; src: url('/assets/fonts/nunito-700.woff2') format('woff2'); }
+@font-face { font-family: 'Nunito'; font-weight: 800; font-display: swap; src: url('/assets/fonts/nunito-800.woff2') format('woff2'); }
 :root {
   --cream: #fff6e4; --cream2: #f7e7c6; --brown: #5a4632; --brown2: #8a6b4a; --orange: #f2a65a; --orange2: #e98a3a;
   --green: #7bc47f; --red: #ee6b6b; --blue: #4a94d9; --pink: #ee7f9b; --gold: #f6c85f;

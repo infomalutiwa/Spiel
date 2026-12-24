@@ -1,3 +1,4 @@
+import { randomInt, randomUUID } from 'node:crypto';
 import {
   MAPS, DEFAULT_MAP, PROTOCOL_VERSION, structDeltas, toWire, TALENTS, UNLOCKS,
   type ClientMsg, type Difficulty, type GameState, type PlayerId, type ServerMsg, type Snapshot, type StructSnap, type TalentId, type WireSnapshot,
@@ -24,6 +25,7 @@ export class Room {
   private prevStructs = new Map<number, string>();
   private savedWave = -1;
   private n = 0;
+  private fails = 0;
 
   private constructor(public code: string, public state: GameState) {}
 
@@ -31,6 +33,8 @@ export class Room {
     if (o.save) {
       const s = deserialize(o.save);
       if ('error' in s) return s;
+      try { const trial = new Room(code, structuredClone(s)); tick(trial.state); trial.snapshot(); } // a save comes from the browser: it must survive one round trip
+      catch { return { error: 'save_invalid' }; }
       return new Room(code, s);
     }
     const map = Object.hasOwn(MAPS, o.mapId) ? o.mapId : DEFAULT_MAP;
@@ -112,7 +116,11 @@ export class Room {
 
   start() {
     this.timer = setInterval(() => {
-      try { this.step(); } catch (e) { console.error('tick failed', e); }
+      try { this.step(); this.fails = 0; } catch (e) {
+        if (++this.fails === 1) console.error('tick failed', e);
+        if (this.fails >= 40) { this.stop(); this.lastActive = 0; for (const ws of this.sockets) ws?.close(); } // broken for good
+      }
+      if (this.finished) this.stop(); // the final state is out, nothing left to simulate
     }, TICK_MS);
   }
   stop() { if (this.timer) clearInterval(this.timer); this.timer = undefined; }
@@ -162,7 +170,7 @@ export class Room {
 }
 
 const roundRes = (r: { wood: number; stone: number; food: number; gold: number }) => ({ wood: Math.floor(r.wood), stone: Math.floor(r.stone), food: Math.floor(r.food), gold: Math.floor(r.gold) });
-const token = () => Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+const token = () => randomUUID();
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 export const MAX_ROOMS = 200;
@@ -173,7 +181,7 @@ export class RoomRegistry {
     this.sweep();
     if (this.rooms.size >= MAX_ROOMS) return { error: 'server_full' };
     let code: string;
-    do { code = Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join(''); } while (this.rooms.has(code));
+    do { code = Array.from({ length: 4 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join(''); } while (this.rooms.has(code));
     const r = Room.create(code, o);
     if ('error' in r) return r;
     r.start();

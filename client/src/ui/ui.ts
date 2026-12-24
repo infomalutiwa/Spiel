@@ -186,8 +186,8 @@ export class Ui {
     util('tech', '⚒️', 'Ausbau');
     shop.onclick = ev => {
       const u = (ev.target as HTMLElement).closest<HTMLElement>('[data-u]'); if (!u) return;
-      if (u.dataset.u === 'stone') conn.cmd({ c: 'trade', lots: 1 });
-      else if (u.dataset.u === 'barracks') conn.cmd({ c: 'barracks' });
+      if (u.dataset.u === 'stone') this.conn!.cmd({ c: 'trade', lots: 1 });
+      else if (u.dataset.u === 'barracks') this.conn!.cmd({ c: 'barracks' });
       else if (u.dataset.u === 'tech') this.toggleSheet();
     };
 
@@ -218,8 +218,8 @@ export class Ui {
       const b = (ev.target as HTMLElement).closest('button'); if (!b) return;
       const ids = [...controls.selected];
       if (b.dataset.a === 'attack' && ids.length) controls.attackNow();
-      else if (b.dataset.a === 'hold' && ids.length) conn.cmd({ c: 'hold', ids });
-      else if (b.dataset.a === 'retreat' && ids.length) conn.cmd({ c: 'retreat', ids });
+      else if (b.dataset.a === 'hold' && ids.length) this.conn!.cmd({ c: 'hold', ids });
+      else if (b.dataset.a === 'retreat' && ids.length) this.conn!.cmd({ c: 'retreat', ids });
       else if (b.dataset.a === 'all') controls.selectAll();
       else if (b.dataset.a === 'none') controls.clearSelection();
       else if (b.dataset.f) { controls.formation = b.dataset.f as Formation; controls.onChange(); }
@@ -230,29 +230,29 @@ export class Ui {
     side.innerHTML = `<button class="btn green ready" id="ready">Bereit!</button><button class="btn ghost ready" id="tabtog" style="display:none">🏰 Ausbilden</button>`;
     $<HTMLButtonElement>('#tabtog', side).onclick = () => { this.battleTab = this.battleTab === 'orders' ? 'train' : 'orders'; if (this.battleTab === 'orders' && controls.mode.k === 'buy') controls.cancel(); this.applyTabs(); };
     $<HTMLButtonElement>('#ready', side).onclick = () => {
-      const me = conn.latest()?.players[conn.you];
-      if (me) conn.cmd({ c: 'ready', ready: !me.ready });
+      const me = this.conn!.latest()?.players[this.conn!.you];
+      if (me) this.conn!.cmd({ c: 'ready', ready: !me.ready });
     };
     $('#squads', this.hud).onclick = ev => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-sq]'); if (!b) return;
       const id = Number(b.dataset.sq);
-      if ((ev.target as HTMLElement).closest('.fill')) { conn.cmd({ c: 'refill', squad: id }); return; }
+      if ((ev.target as HTMLElement).closest('.fill')) { this.conn!.cmd({ c: 'refill', squad: id }); return; }
       controls.selectSquad(id, true);
     };
     $('#wallp', this.hud).onclick = ev => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-op]'); if (!b) return;
       if (b.dataset.op === 'close') { controls.wallSel = -1; controls.buildingSel = -1; controls.onChange(); return; }
-      if (b.dataset.op === 'ignite') { conn.cmd({ c: 'ignite', id: controls.buildingSel }); return; }
-      if (b.dataset.op === 'bup') { conn.cmd({ c: 'bupgrade', id: controls.buildingSel }); return; }
-      conn.cmd({ c: 'wall', op: b.dataset.op as 'upgrade' | 'repair' | 'rebuild', slot: controls.wallSel });
+      if (b.dataset.op === 'ignite') { this.conn!.cmd({ c: 'ignite', id: controls.buildingSel }); return; }
+      if (b.dataset.op === 'bup') { this.conn!.cmd({ c: 'bupgrade', id: controls.buildingSel }); return; }
+      this.conn!.cmd({ c: 'wall', op: b.dataset.op as 'upgrade' | 'repair' | 'rebuild', slot: controls.wallSel });
     };
     $('#sheet', this.hud).onclick = ev => {
       const b = (ev.target as HTMLElement).closest<HTMLElement>('[data-sh]'); if (!b) return;
       const [what, troop, branch] = b.dataset.sh!.split(':');
       if (what === 'close') this.toggleSheet(false);
       else if (what === 'build') { this.toggleSheet(false); controls.setMode({ k: 'build', kind: troop as BuildingType }); this.toast(`${BUILDINGS[troop as BuildingType].name}: ${troop === 'pitch' || troop === 'pit' ? 'tippe auf den Weg der Angreifer – auch vor der Außenmauer' : 'tippe in den Hof, wo es stehen soll'}`); }
-      else if (what === 'barracks') conn.cmd({ c: 'barracks' });
-      else if (what === 'tech') conn.cmd({ c: 'tech', troop: troop as TroopType, branch: branch ? Number(branch) : undefined });
+      else if (what === 'barracks') this.conn!.cmd({ c: 'barracks' });
+      else if (what === 'tech') this.conn!.cmd({ c: 'tech', troop: troop as TroopType, branch: branch ? Number(branch) : undefined });
     };
     controls.onChange = () => this.refreshStatic(controls);
     this.refreshStatic(controls);
@@ -467,6 +467,7 @@ export class Ui {
 
   /* ---------- per-snapshot update ---------- */
   update(s: Snapshot, conn: Connection, controls: Controls) {
+    this.conn = conn; // may be a new one after a reconnect
     if (!this.hud) return;
     this.snap = s;
     const you = conn.you;
